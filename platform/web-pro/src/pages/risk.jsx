@@ -581,7 +581,7 @@ function PreTradeCard({ riskEnv, orders, nav, analytics, positions, industryEnv 
   const maxOrder = orders.reduce((acc, order) => (fin(order.value) && (!acc || Number(order.value) > Number(acc.value)) ? order : acc), null);
   const singleRatio = maxOrder && fin(nav) && Number(nav) ? (Number(maxOrder.value) / Number(nav)) * 100 : null;
   const weights = analytics && analytics.tickers ? Object.entries(analytics.tickers).map(([ticker, weight]) => [ticker, Number(weight) * 100]) : [];
-  const heaviest = weights.slice().sort((a, b) => b[1] - a[1])[0] || null;
+  const heaviest = weights.toSorted((a, b) => b[1] - a[1])[0] || null;
   const cap = fin(config.max_position_pct) ? Number(config.max_position_pct) * 100 : null;
   const over = orders.filter((order) => order.stage === "blocked" || (order.risk && order.risk.action === "blocked")).length;
   const manual = orders.filter((order) => order.stage === "manual").length;
@@ -985,7 +985,7 @@ function RulesCard({ riskEnv, orders, nav, env, industryEnv }) {
   }
   const source = riskEnv.data.source || "未返回来源";
   const weights = analytics && analytics.tickers ? Object.entries(analytics.tickers).map(([ticker, weight]) => [ticker, Number(weight) * 100]) : [];
-  const heaviest = weights.slice().sort((a, b) => b[1] - a[1])[0] || null;
+  const heaviest = weights.toSorted((a, b) => b[1] - a[1])[0] || null;
   const maxOrder = orders.reduce((acc, order) => (fin(order.value) && (!acc || Number(order.value) > Number(acc.value)) ? order : acc), null);
   const singleRatio = maxOrder && fin(nav) && Number(nav) ? (Number(maxOrder.value) / Number(nav)) * 100 : null;
   /* 单笔下单上限的真实来源：后端**没有**暴露 `single_pct` 字段（实测 `/api/v3/oms/orders`
@@ -1117,8 +1117,7 @@ function BlocksCard({ orders, gateView }) {
   const { market } = useMarket();
   const rows = orders
     .filter((order) => (order.risk && order.risk.action !== "auto") || isBlockedStage(order.stage) || ["manual", "rejected"].includes(String(order.stage)))
-    .slice()
-    .sort((a, b) => Number(b.value || 0) - Number(a.value || 0));
+    .toSorted((a, b) => Number(b.value || 0) - Number(a.value || 0));
   const columns = [
     { title: "时间", dataIndex: "at", width: 150, render: (value) => <Text style={{ fontSize: 12 }}>{fmt.stamp(value)}</Text> },
     { title: "标的", dataIndex: "ticker", width: 110, render: (value) => <Text code style={{ fontSize: 12 }}>{String(value || "—")}</Text> },

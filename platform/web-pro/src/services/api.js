@@ -52,6 +52,26 @@ function buildQuery(params) {
   return text ? `?${text}` : "";
 }
 
+function composeSignal(userSignal, timeoutMs) {
+  const signals = [];
+  if (userSignal) signals.push(userSignal);
+  if (timeoutMs && typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    signals.push(AbortSignal.timeout(timeoutMs));
+  }
+  if (signals.length === 0) return undefined;
+  if (signals.length === 1) return signals[0];
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.any === "function") {
+    return AbortSignal.any(signals);
+  }
+  return userSignal;
+}
+
+function isAbortError(error) {
+  return error instanceof DOMException
+    ? error.name === "AbortError"
+    : Boolean(error && error.name === "AbortError");
+}
+
 async function parse(response) {
   let body = null;
   try {
@@ -65,48 +85,79 @@ async function parse(response) {
 }
 
 /** GET /api/v3/<path>?params → 信封（ok:false 不抛错，交由页面展示原因） */
-export async function getV3(path, params = {}, { refresh = false } = {}) {
+export async function getV3(path, params = {}, { refresh = false, signal, timeoutMs } = {}) {
   const extra = refresh ? { _: String(Date.now()) } : {};
-  const response = await fetch(`/api/v3/${path}${buildQuery({ ...params, ...extra })}`, {
-    headers: authHeaders(),
-  });
-  return parse(response);
+  try {
+    const response = await fetch(`/api/v3/${path}${buildQuery({ ...params, ...extra })}`, {
+      headers: authHeaders(),
+      signal: composeSignal(signal, timeoutMs),
+    });
+    return await parse(response);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      throw new Error(`请求 /api/v3/${path} 超时`, { cause: error });
+    }
+    throw error;
+  }
 }
 
 /** POST /api/v3/<path>（研究/配置/单大脑分析等非交易写端点，只在人工点击后调用） */
-export async function postV3(path, payload = {}) {
-  const response = await fetch(`/api/v3/${path}`, {
-    method: "POST",
-    headers: authHeaders({ "content-type": "application/json" }),
-    body: JSON.stringify(payload ?? {}),
-  });
-  return parse(response);
+export async function postV3(path, payload = {}, { signal, timeoutMs } = {}) {
+  try {
+    const response = await fetch(`/api/v3/${path}`, {
+      method: "POST",
+      headers: authHeaders({ "content-type": "application/json" }),
+      body: JSON.stringify(payload ?? {}),
+      signal: composeSignal(signal, timeoutMs),
+    });
+    return await parse(response);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      throw new Error(`请求 /api/v3/${path} 超时`, { cause: error });
+    }
+    throw error;
+  }
 }
 
 /** POST /api/wb/<tool>（空载荷=读状态，带载荷=写）→ 信封 */
-export async function postWb(tool, payload = {}) {
-  const response = await fetch(`/api/wb/${tool}`, {
-    method: "POST",
-    headers: authHeaders({ "content-type": "application/json" }),
-    body: JSON.stringify(payload ?? {}),
-  });
-  return parse(response);
+export async function postWb(tool, payload = {}, { signal, timeoutMs } = {}) {
+  try {
+    const response = await fetch(`/api/wb/${tool}`, {
+      method: "POST",
+      headers: authHeaders({ "content-type": "application/json" }),
+      body: JSON.stringify(payload ?? {}),
+      signal: composeSignal(signal, timeoutMs),
+    });
+    return await parse(response);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      throw new Error(`请求 /api/wb/${tool} 超时`, { cause: error });
+    }
+    throw error;
+  }
 }
 
-/** 取数 hook：{ value, loading, error, refresh }（与设计稿版 binder 的语义一致） */
+/** 取数 hook：{ value, loading, error, refresh }（卸载或参数变化时通过 AbortController 取消在途请求） */
 export function useV3(path, params = {}, deps = []) {
   const [state, setState] = React.useState({ loading: true });
   const seqRef = React.useRef(0);
+  const controllerRef = React.useRef(null);
   const key = JSON.stringify(params ?? {});
   const run = React.useCallback(
     async (refresh = false) => {
+      if (controllerRef.current) {
+        controllerRef.current.abort();
+      }
+      const controller = new AbortController();
+      controllerRef.current = controller;
       seqRef.current += 1;
       const seq = seqRef.current;
       setState((prev) => ({ ...prev, loading: true, error: undefined }));
       try {
-        const value = await getV3(path, params ?? {}, { refresh });
+        const value = await getV3(path, params ?? {}, { refresh, signal: controller.signal });
         if (seqRef.current === seq) setState({ loading: false, value });
       } catch (error) {
+        if (isAbortError(error)) return;
         if (seqRef.current === seq) setState({ loading: false, error: String(error.message || error) });
       }
     },
@@ -117,6 +168,10 @@ export function useV3(path, params = {}, deps = []) {
     run(false);
     return () => {
       seqRef.current += 1;
+      if (controllerRef.current) {
+        controllerRef.current.abort();
+        controllerRef.current = null;
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, path, key]);

@@ -602,7 +602,7 @@ function CandidatesCard({ sweepEnv, strategyEnv, selectedKey, onRun }) {
   const { market } = useMarket();
   const sweep = OK(sweepEnv) ? sweepEnv : null;
   const run = OK(strategyEnv) ? strategyEnv.run : null;
-  const grid = asArray(sweep && sweep.grid).filter((cell) => fin(cell.sharpe)).slice().sort((a, b) => Number(b.sharpe) - Number(a.sharpe));
+  const grid = asArray(sweep && sweep.grid).filter((cell) => fin(cell.sharpe)).toSorted((a, b) => Number(b.sharpe) - Number(a.sharpe));
   const best = (sweep && sweep.best) || grid[0] || null;
   const rows = grid.slice(0, 3).map((cell, index) => ({
     key: `sweep-${cell.window}-${cell.rebalanceDays}`,

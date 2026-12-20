@@ -324,7 +324,7 @@ export default function ResearchPage() {
         </Col>
       </Row>
 
-      <ProCard title="研究 run（记录进度与中断）" bordered>
+      <ProCard title="研究 run（记录进度与中断）" bordered className="mwg-deferred-section">
         <Table size="small" rowKey={(row) => row.id} loading={research.loading} dataSource={runs} pagination={false}
           locale={{ emptyText: `${marketLabel(market)} 暂无研究 run 记录（按标的所属市场过滤）` }}
           columns={[
@@ -350,7 +350,7 @@ export default function ResearchPage() {
         />
       </ProCard>
 
-      <Row gutter={[12, 12]}>
+      <Row gutter={[12, 12]} className="mwg-deferred-section">
         <Col xs={24} lg={12}>
           <ProCard title="量化预览（不下单）" bordered>
             <Table size="small" rowKey={(row) => row.id} loading={research.loading} dataSource={previews} pagination={false}
@@ -382,7 +382,7 @@ export default function ResearchPage() {
         </Col>
       </Row>
 
-      <ProCard title="已落盘 8 维全量证据包（/api/v3/dossiers）" bordered
+      <ProCard title="已落盘 8 维全量证据包（/api/v3/dossiers）" bordered className="mwg-deferred-section"
         extra={<Typography.Link onClick={() => dossiers.refresh()}>刷新</Typography.Link>}>
         <Table size="small" rowKey={(row) => row.dossier_id} loading={dossiers.loading} dataSource={dossierRows} pagination={{ pageSize: 6 }}
           locale={{ emptyText: `${marketLabel(market)} 尚无已落盘证据包（可在「决策大脑」页一键采集）` }}
@@ -399,7 +399,12 @@ export default function ResearchPage() {
               title: "操作",
               width: 90,
               render: (_, row) => (
-                <Button size="small" type="link" onClick={(e) => { e.stopPropagation(); openDossierDetail(row.dossier_id); }}>
+                <Button
+                  size="small"
+                  type="link"
+                  aria-label={`查看详情 ${row.ticker} ${row.dossier_id}`}
+                  onClick={(e) => { e.stopPropagation(); openDossierDetail(row.dossier_id); }}
+                >
                   查看详情
                 </Button>
               ),
@@ -473,7 +478,7 @@ export default function ResearchPage() {
         ) : null}
       </Drawer>
 
-      <ProCard title="值勤研究队列（daily_brief / factor_patrol / mining_round）" bordered
+      <ProCard title="值勤研究队列（daily_brief / factor_patrol / mining_round）" bordered className="mwg-deferred-section"
         extra={<Text type="secondary" style={{ fontSize: 11 }}>消费入口：install/research-duty.timer → dsh --profile headless</Text>}>
         {tasks.error || (tasks.value && tasks.value.ok === false) ? (
           <Space direction="vertical" size={6} style={{ width: "100%" }}>

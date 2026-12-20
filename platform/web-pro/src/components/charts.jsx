@@ -1,5 +1,5 @@
-// 工作台共享图表组件（纯 SVG，无额外依赖）：与设计稿版的图表形态一一对应——
-// 折线/面积、K 线蜡烛+成交量、参数热力图。颜色取设计稿 token，保证两版观感一致。
+// 工作台共享图表组件（纯 SVG / 语义 HTML，无额外依赖）：与设计稿版的图表形态一一对应——
+// 折线/面积、K 线蜡烛+成交量、参数热力图、横向条形；兼顾无障碍语义与 WCAG AA 对比度。
 import React from "react";
 
 const TOKEN = {
@@ -8,6 +8,7 @@ const TOKEN = {
   red: "#f8514d",
   amber: "#d9a112",
   cyan: "#39a0ed",
+  text: "#e6edf3",
   faint: "#626d7c",
   muted: "#8b97a5",
   border: "#232b37",
@@ -22,20 +23,22 @@ export function LineChart({ values, height = 180, color = TOKEN.blue, labels = [
   const max = Math.max(...nums);
   const span = max - min || 1;
   const x = (index) => (index / (nums.length - 1)) * (width - 8) + 4;
-  const y = (value) => height - 16 - ((value - min) / span) * (height - 34);
+  const y = (value) => height - 22 - ((value - min) / span) * (height - 40);
   const path = nums.map((value, index) => `${index === 0 ? "M" : "L"}${x(index).toFixed(1)},${y(value).toFixed(1)}`).join(" ");
+  const titleText = `${name || "折线图"}（最高 ${max.toFixed(2)}，最低 ${min.toFixed(2)}，共 ${nums.length} 点）`;
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height }} role="img" aria-label={name}>
+    <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height }} role="img" aria-label={titleText}>
+      <title>{titleText}</title>
       {area ? (
-        <path d={`${path} L${x(nums.length - 1).toFixed(1)},${height - 16} L4,${height - 16} Z`} fill="rgba(76,141,255,.10)" />
+        <path d={`${path} L${x(nums.length - 1).toFixed(1)},${height - 22} L4,${height - 22} Z`} fill="rgba(76,141,255,.12)" />
       ) : null}
-      <path d={path} fill="none" stroke={color} strokeWidth="1.5" />
-      <text x="6" y="14" fill={TOKEN.faint} fontSize="10">{max.toFixed(2)}</text>
-      <text x="6" y={height - 4} fill={TOKEN.faint} fontSize="10">{min.toFixed(2)}</text>
+      <path d={path} fill="none" stroke={color} strokeWidth="1.6" />
+      <text x="6" y="13" fill={TOKEN.muted} fontSize="10.5">{max.toFixed(2)}</text>
+      <text x="6" y={height - 24} fill={TOKEN.muted} fontSize="10.5">{min.toFixed(2)}</text>
       {labels.length >= 2 ? (
         <>
-          <text x="6" y={height - 4} fill={TOKEN.faint} fontSize="10">{labels[0]}</text>
-          <text x={width - 90} y={height - 4} fill={TOKEN.faint} fontSize="10">{labels.at(-1)}</text>
+          <text x="6" y={height - 5} fill={TOKEN.muted} fontSize="10.5">{labels[0]}</text>
+          <text x={width - 6} y={height - 5} textAnchor="end" fill={TOKEN.muted} fontSize="10.5">{labels.at(-1)}</text>
         </>
       ) : null}
     </svg>
@@ -58,8 +61,10 @@ export function CandleChart({ bars, height = 260, volumeRatio = 0.26 }) {
   const y = (value) => 8 + (1 - (value - min) / span) * priceHeight;
   const volumes = rows.map((bar) => Number(bar.v ?? 0));
   const volumeMax = Math.max(...volumes, 1);
+  const titleText = `K 线与成交量（${rows.length} 根，区间 ${min.toFixed(2)} – ${max.toFixed(2)}）`;
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height }} role="img" aria-label="K 线">
+    <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height }} role="img" aria-label={titleText}>
+      <title>{titleText}</title>
       {rows.map((bar, index) => {
         const open = Number(bar.o);
         const close = Number(bar.c);
@@ -79,13 +84,13 @@ export function CandleChart({ bars, height = 260, volumeRatio = 0.26 }) {
           </g>
         );
       })}
-      <text x="6" y="12" fill={TOKEN.faint} fontSize="10">{max.toFixed(2)}</text>
-      <text x="6" y={(8 + priceHeight).toFixed(1)} fill={TOKEN.faint} fontSize="10">{min.toFixed(2)}</text>
+      <text x="6" y="13" fill={TOKEN.muted} fontSize="10.5">{max.toFixed(2)}</text>
+      <text x="6" y={(8 + priceHeight).toFixed(1)} fill={TOKEN.muted} fontSize="10.5">{min.toFixed(2)}</text>
     </svg>
   );
 }
 
-/** 参数热力图：grid=[{window,rebalanceDays,sharpe}]（设计稿 strategy 页形态，夏普色阶）。 */
+/** 参数热力图：语义化数据表格 + 色阶，键盘与读屏器可按行列导航。 */
 export function Heatmap({ grid, rowKey = "rebalanceDays", colKey = "window", valueKey = "sharpe" }) {
   const rows = (grid ?? []).filter((cell) => Number.isFinite(Number(cell?.[valueKey])));
   if (rows.length === 0) return null;
@@ -97,32 +102,67 @@ export function Heatmap({ grid, rowKey = "rebalanceDays", colKey = "window", val
   const span = max - min || 1;
   const colorOf = (value) => {
     const t = (value - min) / span;
-    return `rgba(${Math.round(248 - 185 * t)},${Math.round(81 + 104 * t)},${Math.round(77 + 6 * t)},${(0.25 + 0.6 * t).toFixed(2)})`;
+    return `rgba(${Math.round(248 - 185 * t)},${Math.round(81 + 104 * t)},${Math.round(77 + 6 * t)},${(0.28 + 0.52 * t).toFixed(2)})`;
   };
   return (
-    <div style={{ display: "grid", gridTemplateColumns: `88px repeat(${cols.length}, minmax(0, 1fr))`, gap: 4 }}>
-      <div />
-      {cols.map((col) => (
-        <div key={`h-${col}`} style={{ textAlign: "center", fontSize: 11, color: TOKEN.faint }}>{`${colKey}=${col}`}</div>
-      ))}
-      {rowKeys.map((row) => (
-        <React.Fragment key={`r-${row}`}>
-          <div style={{ fontSize: 11, color: TOKEN.faint }}>{`${rowKey}=${row}`}</div>
-          {cols.map((col) => {
-            const hit = rows.find((cell) => cell[rowKey] === row && cell[colKey] === col);
-            if (!hit) {
-              return <div key={`c-${row}-${col}`} style={{ border: `1px dashed ${TOKEN.border}`, borderRadius: 4, padding: "6px 4px", textAlign: "center", fontSize: 11, color: TOKEN.faint }}>—</div>;
-            }
-            const value = Number(hit[valueKey]);
-            return (
-              <div key={`c-${row}-${col}`} title={`${rowKey}=${row} ${colKey}=${col} ${valueKey}=${value}`}
-                style={{ background: colorOf(value), borderRadius: 4, padding: "6px 4px", textAlign: "center", fontSize: 11, fontVariantNumeric: "tabular-nums" }}>
-                {value.toFixed(2)}
-              </div>
-            );
-          })}
-        </React.Fragment>
-      ))}
+    <div className="mwg-scroll-pane" style={{ overflowX: "auto" }}>
+      <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: 4 }}>
+        <caption className="visually-hidden">
+          {`参数热力表：按 ${rowKey} 与 ${colKey} 展示 ${valueKey}`}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col" style={{ width: 92, textAlign: "left", fontSize: 11, color: TOKEN.muted, fontWeight: 500 }}>
+              {`${rowKey} \\ ${colKey}`}
+            </th>
+            {cols.map((col) => (
+              <th key={`h-${col}`} scope="col" style={{ textAlign: "center", fontSize: 11, color: TOKEN.muted, fontWeight: 500 }}>
+                {`${colKey}=${col}`}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rowKeys.map((row) => (
+            <tr key={`r-${row}`}>
+              <th scope="row" style={{ textAlign: "left", fontSize: 11, color: TOKEN.muted, fontWeight: 500 }}>
+                {`${rowKey}=${row}`}
+              </th>
+              {cols.map((col) => {
+                const hit = rows.find((cell) => cell[rowKey] === row && cell[colKey] === col);
+                if (!hit) {
+                  return (
+                    <td
+                      key={`c-${row}-${col}`}
+                      style={{ border: `1px dashed ${TOKEN.border}`, borderRadius: 4, padding: "6px 4px", textAlign: "center", fontSize: 11, color: TOKEN.muted }}
+                    >
+                      —
+                    </td>
+                  );
+                }
+                const value = Number(hit[valueKey]);
+                return (
+                  <td
+                    key={`c-${row}-${col}`}
+                    title={`${rowKey}=${row} ${colKey}=${col} ${valueKey}=${value}`}
+                    style={{
+                      background: colorOf(value),
+                      color: TOKEN.text,
+                      borderRadius: 4,
+                      padding: "6px 4px",
+                      textAlign: "center",
+                      fontSize: 11,
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                  >
+                    {value.toFixed(2)}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -133,14 +173,14 @@ export function BarList({ items, color = TOKEN.blue, max: maxProp = null }) {
   if (rows.length === 0) return null;
   const max = maxProp ?? Math.max(...rows.map(([, value]) => Number(value))) ?? 1;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+    <div role="list" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       {rows.map(([label, value]) => (
-        <div key={String(label)} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div role="listitem" key={String(label)} style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{ width: 220, flex: "none", fontSize: 11, color: TOKEN.muted, fontFamily: "ui-monospace, Menlo, monospace" }}>{label}</span>
-          <span style={{ flex: 1, background: "#171c26", borderRadius: 3, height: 10, overflow: "hidden" }}>
+          <span aria-hidden="true" style={{ flex: 1, background: "#171c26", borderRadius: 3, height: 10, overflow: "hidden" }}>
             <span style={{ display: "block", height: "100%", width: `${((Number(value) / (max || 1)) * 100).toFixed(1)}%`, background: color }} />
           </span>
-          <span style={{ width: 64, flex: "none", textAlign: "right", fontSize: 11, color: TOKEN.muted }}>{value}</span>
+          <span style={{ width: 64, flex: "none", textAlign: "right", fontSize: 11, color: TOKEN.muted, fontVariantNumeric: "tabular-nums" }}>{value}</span>
         </div>
       ))}
     </div>

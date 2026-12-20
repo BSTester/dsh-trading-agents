@@ -108,6 +108,11 @@ export default function PiBrainWorkbench() {
   const [chatInput, setChatInput] = React.useState("");
   const [attachDossier, setAttachDossier] = React.useState(true);
   const [chatHistory, setChatHistory] = React.useState([]);
+  const chatAbortRef = React.useRef(null);
+
+  React.useEffect(() => () => {
+    chatAbortRef.current?.abort();
+  }, []);
 
   // 配置编辑态
   const [cfgDraft, setCfgDraft] = React.useState(null);
@@ -290,6 +295,9 @@ export default function PiBrainWorkbench() {
   const handleChatSend = async () => {
     const text = chatInput.trim();
     if (!text) return;
+    chatAbortRef.current?.abort();
+    const controller = new AbortController();
+    chatAbortRef.current = controller;
     setBusyMode("chat");
     const msgId = `msg-${Date.now()}`;
     setChatHistory((prev) => [
@@ -305,6 +313,7 @@ export default function PiBrainWorkbench() {
       const resp = await fetch("/api/v3/brain/pi/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+        signal: controller.signal,
         body: JSON.stringify({
           message: text,
           ticker: attachDossier ? ticker.trim() || undefined : undefined,
@@ -327,13 +336,8 @@ export default function PiBrainWorkbench() {
       const reader = resp.body.getReader();
       const decoder = new TextDecoder("utf-8");
       let buf = "";
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const parts = buf.split("\n\n");
-        buf = parts.pop() || "";
-        for (const chunk of parts) {
+      const processChunks = (chunks) => {
+        for (const chunk of chunks) {
           for (const line of chunk.split("\n")) {
             if (!line.startsWith("data:")) continue;
             const raw = line.slice(5).trim();
@@ -376,21 +380,53 @@ export default function PiBrainWorkbench() {
             }
           }
         }
+      };
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const parts = buf.split("\n\n");
+        buf = parts.pop() || "";
+        processChunks(parts);
       }
+      buf += decoder.decode();
+      if (buf.trim()) processChunks([buf]);
       patchAssistant((row) => (row.streaming ? { ...row, streaming: false } : row));
     } catch (err) {
-      patchAssistant((row) => ({
-        ...row,
-        role: "error",
-        text: String(err.message || err),
-        streaming: false,
-      }));
+      if (err instanceof DOMException && err.name === "AbortError") {
+        patchAssistant((row) => ({
+          ...row,
+          text: row.text || "（已中止生成）",
+          streaming: false,
+        }));
+      } else {
+        patchAssistant((row) => ({
+          ...row,
+          role: "error",
+          text: String(err.message || err),
+          streaming: false,
+        }));
+      }
     } finally {
+      if (chatAbortRef.current === controller) {
+        chatAbortRef.current = null;
+      }
       setBusyMode(null);
     }
   };
 
+  const handleChatKeyDown = (event) => {
+    if (event.key !== "Enter") return;
+    // 中文 / 日文 / 韩文 IME 候选确认期绝不误触发送（含 Safari keyCode === 229 回退）
+    if (event.nativeEvent?.isComposing || event.keyCode === 229) {
+      return;
+    }
+    event.preventDefault();
+    handleChatSend();
+  };
+
   const handleAbortChat = async () => {
+    chatAbortRef.current?.abort();
     try {
       await postV3("brain/pi/chat", { action: "abort" });
       message.info("已向 Pi 单大脑发送中止信号");
@@ -684,6 +720,7 @@ export default function PiBrainWorkbench() {
                   <ProCard
                     size="small"
                     bordered
+                    className="mwg-isolated-panel"
                     title={<span style={{ fontSize: 12.5 }}>{meta.title}</span>}
                     extra={statusTag(d.status)}
                     style={{ height: "100%" }}
@@ -796,7 +833,7 @@ export default function PiBrainWorkbench() {
       ) : null}
 
       {/* 4. 单大脑交互追问 + 决策事后校准台账 */}
-      <Row gutter={[12, 12]}>
+      <Row gutter={[12, 12]} className="mwg-deferred-section">
         <Col xs={24} lg={10}>
           <ProCard
             bordered
@@ -818,7 +855,14 @@ export default function PiBrainWorkbench() {
                   输入任意研究问题（例如：对比当前持仓集中度与 60 日区间分位，止损位应设在几倍 ATR？）。研究对话仅挂 /mcp/ro 只读面，绝不触发下单。
                 </Text>
               ) : (
-                <div style={{ maxHeight: 260, overflowY: "auto", paddingRight: 4 }}>
+                <div
+                  role="log"
+                  aria-live="polite"
+                  aria-relevant="additions text"
+                  aria-busy={busyMode === "chat"}
+                  className="mwg-scroll-pane"
+                  style={{ maxHeight: 260, overflowY: "auto", paddingRight: 4 }}
+                >
                   {chatHistory.map((item, idx) => (
                     <div key={item.id || idx} style={{ marginBottom: 8 }}>
                       <Space size={4} wrap style={{ marginBottom: 2 }}>
@@ -838,17 +882,28 @@ export default function PiBrainWorkbench() {
                   ))}
                 </div>
               )}
-              <Space.Compact style={{ width: "100%" }}>
-                <Input
-                  value={chatInput}
-                  onChange={(e) => setChatInput(e.target.value)}
-                  onPressEnter={handleChatSend}
-                  placeholder="向 Pi 单大脑提问（Enter 发送）"
-                />
-                <Button type="primary" loading={busyMode === "chat"} onClick={handleChatSend}>
-                  发送
-                </Button>
-              </Space.Compact>
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  handleChatSend();
+                }}
+              >
+                <label htmlFor="pi-chat-input" className="visually-hidden">
+                  向 Pi 单大脑提问
+                </label>
+                <Space.Compact style={{ width: "100%" }}>
+                  <Input
+                    id="pi-chat-input"
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    onKeyDown={handleChatKeyDown}
+                    placeholder="向 Pi 单大脑提问（Enter 发送，中文输入法候选期不误触）"
+                  />
+                  <Button type="primary" htmlType="submit" loading={busyMode === "chat"}>
+                    发送
+                  </Button>
+                </Space.Compact>
+              </form>
             </Space>
           </ProCard>
         </Col>
