@@ -535,7 +535,7 @@ export default function OverviewPage() {
       }));
   if (mt) {
     healthRows.push({
-      name: "平台工作台工具面（本平台自建；未接入 dsh-quant-data-mcp）",
+      name: "工作台服务",
       ok: Boolean(mt.workbenchUp),
       detail: `MCP 工具域 · ${fmt.dash(mt.toolDomains)} 域 · ${fmt.dash(mt.toolTotal)} 个工具 · 今日调用 ${mcpCalls} 次 · 失败 ${mcpErrors} 次 · 平均 ${fmt.dash(
         mt.mcp && mt.mcp.avgMs,
@@ -555,9 +555,9 @@ export default function OverviewPage() {
           message="行业集中度红线当前未参与下单前阻断（fail-open）"
           description={
             <Text type="secondary" style={{ fontSize: 12 }}>
-              原因：{gateView.reason}。恢复新鲜读数后，单一行业暴露 &gt;{" "}
-              {gateView.limitPct === null ? "上限" : `${gateView.limitPct}%`} 的订单将由闸门判{" "}
-              <Text code>stage=blocked_industry</Text> 强制阻断。本提示来自 /api/v3/metrics.industryGate.failOpen。
+              {gateView.reason}；恢复后单一行业暴露 &gt;{" "}
+              {gateView.limitPct === null ? "上限" : `${gateView.limitPct}%`} 的订单将触发{" "}
+              <Text code>stage=blocked_industry</Text> 阻断。
             </Text>
           }
         />
@@ -566,11 +566,11 @@ export default function OverviewPage() {
         <Alert
           type="info"
           showIcon
-          message={`行业红线已接入下单前闸门：当前读数 ${fmt.pct(gateView.pct, 2)}（${gateView.top || "—"}）· 上限 ${fmt.pct(gateView.limitPct, 0)} · ${gateView.breach ? "已超限，新订单将被强制阻断" : "未超限"}`}
+          message={`行业红线已启用：当前 ${fmt.pct(gateView.pct, 2)}（${gateView.top || "—"}）· 上限 ${fmt.pct(gateView.limitPct, 0)} · ${gateView.breach ? "已超限" : "正常"}`}
           description={
             <Text type="secondary" style={{ fontSize: 12 }}>
               来源 {gateView.source || "—"} · as_of {fmt.stamp(gateView.asOf)} · 探测年龄 {probeAgeText(gateView.probeAgeMs)}
-              {gateView.missing ? ` · ${gateView.missing} 只标的未取到行业分类（读数只是下界，真实暴露可能更高）` : ""}
+              {gateView.missing ? ` · ${gateView.missing} 只标的未取到行业分类` : ""}
             </Text>
           }
         />
@@ -579,10 +579,10 @@ export default function OverviewPage() {
         <Alert
           type="info"
           showIcon
-          message="行业闸门读数不可用（未取得 industryGate）"
+          message="行业闸门读数不可用"
           description={
             <Text type="secondary" style={{ fontSize: 12 }}>
-              {gateView.reason}。本页因此不展示闸门聚合读数；行业暴露明细仍取 /api/v3/risk/industry。
+              {gateView.reason}
             </Text>
           }
         />
@@ -960,7 +960,7 @@ export default function OverviewPage() {
                     <Text style={{ fontSize: 12 }}>
                       风控：{Array.isArray(order.risk && order.risk.reasons) && order.risk.reasons.length > 0
                         ? order.risk.reasons.join("；")
-                        : "未返回判定依据（订单 risk.reasons 缺失，本页不代平台下结论）"}
+                        : "未返回判定依据"}
                     </Text>
                     <Text type="secondary" style={{ ...MONO, fontSize: 11 }}>
                       单笔占比 {numOr(share, 2)}% {order.nav_source ? `（${order.nav_source}）` : ""}· 首次进入{" "}

@@ -190,7 +190,7 @@ function UnavailableChannelCard({ title, channel, reason, extraRows = [], footer
         <Paragraph type="secondary" style={{ fontSize: 11.5, marginTop: 10, marginBottom: 0 }}>{footer}</Paragraph>
       ) : null}
       <Paragraph type="secondary" style={{ fontSize: 11.5, marginTop: 6, marginBottom: 0 }}>
-        状态 <Text code>{fmt.dash(channel?.status)}</Text> · 本页不保留任何占位数字
+        状态 <Text code>{fmt.dash(channel?.status)}</Text>
       </Paragraph>
     </ProCard>
   );
@@ -414,7 +414,7 @@ export default function GatewayPage() {
     { value: "ALL", label: `全部市场（${jobs.length} 条）` },
     ...jobMarkets.map((key) => ({
       value: key,
-      label: `${MARKET_LABELS[key] ?? key}${key === market ? "（本页当前市场）" : ""} · ${countByMarket(key)} 条`,
+      label: `${MARKET_LABELS[key] ?? key} · ${countByMarket(key)} 条`,
     })),
   ];
 
@@ -454,10 +454,9 @@ export default function GatewayPage() {
           reason={channels.sdk?.reason ?? REASON.sdk}
           extraRows={[{
             key: "session",
-            label: "活跃会话 / 初始化握手",
-            children: <Text type="secondary">无数据源（本服务未挂载 SDK 通道）</Text>,
+            label: "活跃会话",
+            children: <Text type="secondary">无数据源</Text>,
           }]}
-          footer="本服务没有 dsh SDK 会话，因此没有 session / prompt 事件可展示。"
         />
         <UnavailableChannelCard
           title="Headless CLI"
@@ -669,7 +668,7 @@ export default function GatewayPage() {
         ) : toolCalls.length === 0 ? (
           <Empty
             image={EMPTY_FRAME}
-            description={noSourceText("工具调用分布", "本服务进程内暂无调用计数（metrics.mcp.tools 为空对象）")}
+            description={noSourceText("工具调用分布", "暂无调用记录")}
           />
         ) : (
           <Space direction="vertical" size={10} style={{ width: "100%" }}>

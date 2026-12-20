@@ -855,7 +855,7 @@ def compute_conflict_matrix(dimensions, coverage):
             "severity": "high" if "market" in critical_missing else "warn",
             "kind": "data_gap",
             "title": f"关键数据维度缺失（置信度上限={coverage.get('confidence_cap')}）",
-            "detail": f"缺失维度：{', '.join(critical_missing)}；单大脑综合研判必须显式标注信息缺口，不得补全估算。",
+            "detail": f"缺失维度：{', '.join(critical_missing)}",
         })
 
     return items

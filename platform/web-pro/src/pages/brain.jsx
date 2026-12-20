@@ -160,9 +160,9 @@ export default function BrainPage() {
   const newsSymbol = newsTicker.replace(/^[A-Za-z]+\./, "");
   const news = useV3("news", { symbol: newsSymbol, limit: 5 });
 
-  const sdkReason = (br && br.sdk && br.sdk.reason) || "本服务未挂载 SDK JSON-RPC 通道";
+  const sdkReason = (br && br.sdk && br.sdk.reason) || "SDK 通道未连接";
   const headlessReason =
-    (br && br.headless && br.headless.reason) || "本服务未挂载 Headless CLI 子通道";
+    (br && br.headless && br.headless.reason) || "Headless 通道未连接";
   const sdkTurns = asArray(br && br.sdk && br.sdk.turns);
   const sdkEvents = asArray(br && br.sdk && br.sdk.events);
   const headlessLast = asArray(br && br.headless && br.headless.last);
@@ -184,10 +184,10 @@ export default function BrainPage() {
   const sessionOptions = [
     {
       value: "strategy-run",
-      label: `研究流水线 · ${run ? fmt.stamp(run.asOf) : "无数据源"}（/api/v3/strategy 最近一轮）`,
+      label: `研究流水线 · ${run ? fmt.stamp(run.asOf) : "无记录"}`,
     },
-    { value: "sdk", label: `SDK 会话 · ${sdkTurns[0] && sdkTurns[0].sessionId ? sdkTurns[0].sessionId : "无数据源（通道未挂载）"}` },
-    { value: "headless", label: "Headless 任务 · 无数据源（通道未挂载）" },
+    { value: "sdk", label: `SDK 会话 · ${sdkTurns[0] && sdkTurns[0].sessionId ? sdkTurns[0].sessionId : "未连接"}` },
+    { value: "headless", label: "Headless 任务 · 未连接" },
   ];
   const channelPills = [
     {
@@ -432,7 +432,7 @@ export default function BrainPage() {
       tag: "记录",
       color: "green",
       title: `决策记录：${String(br.sources.decision)}`,
-      meta: "本服务落盘路径",
+      meta: "记录路径",
       scope: `当前市场 ${label} ${market}（/api/v3/brain?market=${market}）`,
     });
   }
@@ -479,8 +479,8 @@ export default function BrainPage() {
   const writeLog = () => {
     message.info(
       run
-        ? `决策日志：本服务无写入接口；研究产物落盘于 ${String(run.asOf)} 的流水线记录`
-        : "决策日志：本服务无写入接口，且当前无流水线记录",
+        ? `研究记录时间：${String(run.asOf)}`
+        : "当前无流水线记录",
     );
   };
 
@@ -564,7 +564,7 @@ export default function BrainPage() {
                 key: "model",
                 label: "模型路由",
                 children: (
-                  <Tooltip title="本服务未挂载 SDK / Headless 会话通道：本页不提供模型型号与路由">
+                  <Tooltip title="会话通道未连接">
                     <Text type="secondary">无数据源</Text>
                   </Tooltip>
                 ),
@@ -573,7 +573,7 @@ export default function BrainPage() {
                 key: "effort",
                 label: "推理强度",
                 children: (
-                  <Tooltip title="本服务未挂载 SDK / Headless 会话通道：本页不提供推理强度">
+                  <Tooltip title="会话通道未连接">
                     <Text type="secondary">无数据源</Text>
                   </Tooltip>
                 ),
@@ -755,7 +755,7 @@ export default function BrainPage() {
         {!run || proposals.length === 0 ? (
           <NoSource
             what="决策结论"
-            why={strategyError || brainError || `当前市场 ${label} ${market} 未返回任何调仓建议提案（可经工作台受约束入口生成一轮）`}
+            why={strategyError || brainError || `当前市场 ${label} ${market} 尚无调仓建议提案`}
           />
         ) : (
           <>

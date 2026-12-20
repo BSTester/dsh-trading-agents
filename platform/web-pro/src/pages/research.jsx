@@ -336,7 +336,7 @@ export default function ResearchPage() {
         </Col>
       </Row>
 
-      <ProCard title="8 维证据包" bordered className="mwg-deferred-section"
+      <ProCard title="证据包" bordered className="mwg-deferred-section"
         extra={<Typography.Link onClick={() => dossiers.refresh()}>刷新</Typography.Link>}>
         <Table size="small" rowKey={(row) => row.dossier_id} loading={dossiers.loading} dataSource={dossierRows} pagination={{ pageSize: 6 }}
           locale={{ emptyText: `${marketLabel(market)} 尚无证据包` }}
@@ -370,7 +370,7 @@ export default function ResearchPage() {
         width={820}
         open={dossierDrawer.open}
         onClose={() => setDossierDrawer({ open: false, loading: false, data: null, error: null })}
-        title={dossierDrawer.data ? `8 维全量证据包 · ${dossierDrawer.data.ticker} (${dossierDrawer.data.dossier_id})` : "8 维全量证据包详情"}
+        title={dossierDrawer.data ? `证据包 · ${dossierDrawer.data.ticker} (${dossierDrawer.data.dossier_id})` : "证据包详情"}
       >
         {dossierDrawer.loading ? (
           <Text type="secondary">加载中…</Text>

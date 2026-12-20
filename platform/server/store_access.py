@@ -902,8 +902,8 @@ _RATING_LABELS = {
 }
 
 
-def publish_research_report(home, *, ticker, rating, report, sources=None, session_id="pi-single-brain"):
-    """直接以原子事务向工作台 store 写入一篇正式研报（供 Pi 单大脑一键发布使用）。"""
+def publish_research_report(home, *, ticker, rating, report, sources=None, session_id="workbench"):
+    """直接以原子事务向工作台 store 写入一篇正式研报。"""
     clean_ticker = str(ticker or "").strip().upper()
     if not clean_ticker:
         raise WorkbenchError("ticker 必填")
@@ -926,9 +926,9 @@ def publish_research_report(home, *, ticker, rating, report, sources=None, sessi
                 })
     if not clean_sources:
         clean_sources.append({
-            "name": "platform/v3_dossier + pi-single-brain",
+            "name": "platform/v3_dossier",
             "as_of": _iso_now(),
-            "reference": f"{clean_ticker} 8维全量证据包",
+            "reference": f"{clean_ticker} 证据包",
         })
 
     mode = read_mode(home)
@@ -940,7 +940,7 @@ def publish_research_report(home, *, ticker, rating, report, sources=None, sessi
             "id": run_id,
             "ticker": clean_ticker,
             "mode": mode,
-            "session_id": str(session_id or "pi-single-brain"),
+            "session_id": str(session_id or "workbench"),
             "status": "completed",
             "started_at": now,
             "settled_at": now,

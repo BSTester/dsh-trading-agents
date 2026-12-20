@@ -239,7 +239,7 @@ def report_html(report: dict, *, mode: str | None = None, sources: list | None =
 <section class="cover">
   <div class="brand">量化决策平台 V3 · 研究报告</div>
   <h1>{html.escape(ticker)} 研究报告</h1>
-  <div class="subtitle">Pi 单大脑全维量化研报 · 8 维证据包与冲突矩阵产出</div>
+  <div class="subtitle">量化研究报告</div>
   <div class="rule"></div>
   <div class="rating">{html.escape(rating)}</div>
   <table class="meta">

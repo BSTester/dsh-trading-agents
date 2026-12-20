@@ -291,17 +291,17 @@ export default function SettingsPage() {
   /** 客户端前置校验：sim→live 口令不符**不发请求**（服务端复核是第二道，不是第一道）。 */
   function requestSwitch() {
     if (!mode) {
-      setModeMsg({ tone: "info", text: "模式未知：等待 /api/v3/settings 返回后再发起切换（本页未发送请求）" });
+      setModeMsg({ tone: "info", text: "模式未加载，请稍后重试" });
       return;
     }
     if (effectiveTarget === mode) {
-      setModeMsg({ tone: "info", text: `当前已处于 ${modeLabel(mode)}，无需切换（本页未发送请求）` });
+      setModeMsg({ tone: "info", text: `当前已处于 ${modeLabel(mode)}，无需切换` });
       return;
     }
     if (effectiveTarget === "live" && !pwOk) {
       setModeMsg({
         tone: "bad",
-        text: `口令校验未通过：请输入逐字「${LIVE_CONFIRMATION}」。本页未发送任何请求。`,
+        text: `口令不匹配，请输入「${LIVE_CONFIRMATION}」`,
       });
       return;
     }
@@ -392,13 +392,13 @@ export default function SettingsPage() {
   async function saveFutu() {
     const key = appKey.trim();
     if (!key) {
-      setFutuMsg({ tone: "bad", text: "保存失败：AppKey ID 必填（本页未发送请求）" });
+      setFutuMsg({ tone: "bad", text: "请输入 AppKey ID" });
       return;
     }
     const pemText = pem.trim();
     const pathText = keyPath.trim();
     if (!pemText && !pathText) {
-      setFutuMsg({ tone: "bad", text: "保存失败：私钥二选一 —— 粘贴 PEM 原文或给出已在位的私钥文件路径（本页未发送请求）" });
+      setFutuMsg({ tone: "bad", text: "请提供私钥 PEM 内容或私钥文件路径" });
       return;
     }
     const payload = { mode: "appkey", app_key: key, algorithm, channel };
@@ -517,7 +517,7 @@ export default function SettingsPage() {
     if (!firstKey) return;
     const value = tokenValue.trim();
     if (action === "save" && !value) {
-      setCredMsg({ tone: "bad", text: "请先粘贴 token（本页未发送请求）" });
+      setCredMsg({ tone: "bad", text: "请先粘贴 token" });
       return;
     }
     setCredBusy(action);
@@ -598,7 +598,7 @@ export default function SettingsPage() {
     if (!payload) {
       setAutoMsg({
         tone: "bad",
-        text: `保存失败：执行时刻需为 HH:MM（如 09:35），执行窗口需为 1–${EXEC_WINDOW_MAX} 的整数。本页未发送请求。`,
+        text: `执行时刻需为 HH:MM（如 09:35），执行窗口需为 1–${EXEC_WINDOW_MAX} 的整数`,
       });
       return;
     }

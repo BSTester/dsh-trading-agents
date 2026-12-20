@@ -59,7 +59,7 @@ function HeaderExtra() {
   return (
     <Space size="middle">
       <MarketPicker />
-      <Tooltip title="数据来自本服务 /api/v3/*；模式以工作台为准">
+      <Tooltip title="当前交易模式">
         <Badge
           status={mode === "live" ? "error" : "processing"}
           text={mode ? (mode === "live" ? "LIVE 实盘" : "SIM 模拟盘") : "模式未知"}
@@ -161,12 +161,7 @@ export default function Shell() {
           );
         }}
         avatarProps={{ render: () => <HeaderExtra /> }}
-        footerRender={() => (
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            数据来源：本服务 /api/v3/*（工作台工具面 / 富途行情 / 台账）· 取不到的项显式标注「无数据源」·
-            执行与授权写动作仅经既有受约束入口
-          </Typography.Text>
-        )}
+        footerRender={false}
       >
         <main
           id="main-content"

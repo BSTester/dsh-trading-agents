@@ -768,7 +768,7 @@ class PiBrainAdapter(BrainAdapter):
             "optional_adapters": {
                 "claude_code": claude_adapter.status(check_providers=False),
             },
-            "source": "platform/pi_brain（pi.dev 单大脑适配器）",
+            "source": "platform/pi_brain",
             "as_of": _utc_now(),
         }
 
@@ -1038,7 +1038,7 @@ def publish_pi_report(home, payload: dict) -> dict:
             rating=mapped_rating,
             report=report_md,
             sources=sources,
-            session_id=str(payload.get("session_id") or "pi-single-brain"),
+            session_id=str(payload.get("session_id") or "workbench"),
         )
     except store_access.WorkbenchError as error:
         return {"ok": False, "error": {"code": "pi-brain/publish-failed", "message": str(error)}}
@@ -1049,7 +1049,7 @@ def publish_pi_report(home, payload: dict) -> dict:
         "report": saved,
         "pdf_url": f"/api/v3/research/report.pdf?id={rid}",
         "research_url": "#/research",
-        "source": "platform/store_access（Pi 单大脑一键发布）",
+        "source": "platform/store_access",
         "as_of": _utc_now(),
     }
 
@@ -1123,9 +1123,9 @@ def analyze_with_pi(v3_run, home, payload, *, adapter: BrainAdapter | None = Non
             "mode": "dossier_only",
             "brain_ready": False,
             "brain_notice": (
-                "已完整采集 8 维真实数据与冲突矩阵；当前尚未登录任何 AI 订阅或配置 API Key，"
+                "已采集证据包与冲突矩阵；当前尚未登录任何 AI 订阅或配置 API Key，"
                 "请先执行如 `pi auth login openai`（ChatGPT 订阅）或 `pi auth login google-ai-ultra`（Gemini 订阅）"
-                "后即可启用 Pi 单大脑综合研判。"
+                "后即可启用综合研判。"
             ),
             "dossier": dossier,
             "analysis": None,
@@ -1185,7 +1185,7 @@ def analyze_with_pi(v3_run, home, payload, *, adapter: BrainAdapter | None = Non
         },
         "structured_decision": structured,
         "calibration_record": cal_rec,
-        "source": "platform/v3_dossier + pi.dev 单大脑综合研判",
+        "source": "platform/v3_dossier + pi_brain",
         "as_of": _utc_now(),
     }
 

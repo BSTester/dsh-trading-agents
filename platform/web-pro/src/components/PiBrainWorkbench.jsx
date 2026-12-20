@@ -145,9 +145,9 @@ export default function PiBrainWorkbench() {
       const res = await getV3("brain/pi/status", { check_providers: "true" }, { refresh: true });
       if (res && res.ok) {
         setProbedStatus(res);
-        message.success(`探测完成：${(res.ready_providers || []).length} 个 AI 渠道已就绪`);
+        message.success(`已就绪 ${(res.ready_providers || []).length} 个 AI 渠道`);
       } else {
-        message.error(res?.error?.message || "探测 Pi 渠道失败");
+        message.error(res?.error?.message || "渠道探测失败");
       }
     } catch (err) {
       message.error(String(err.message || err));
@@ -187,7 +187,7 @@ export default function PiBrainWorkbench() {
     const md = analysisResult?.analysis?.markdown || "";
     const targetTicker = activeDossier?.ticker || ticker.trim();
     if (!md.trim() || !targetTicker) {
-      message.warning("需先产出单大脑分析正文后才能发布为正式研报");
+      message.warning("请先生成分析内容");
       return;
     }
     setBusyMode("publish");
@@ -218,7 +218,7 @@ export default function PiBrainWorkbench() {
     try {
       const res = await postV3("brain/pi/config", cfgDraft);
       if (res && res.ok) {
-        message.success("Pi 单大脑配置已保存");
+        message.success("配置已保存");
         piStatus.refresh();
       } else {
         message.error(res?.error?.message || "保存配置失败");
@@ -242,7 +242,7 @@ export default function PiBrainWorkbench() {
       if (res && res.ok) {
         setActiveDossier(res);
         dossiers.refresh();
-        message.success(`已采集 ${res.ticker} 全维证据包（完整度 ${Math.round((res.coverage?.score || 0) * 100)}%）`);
+        message.success(`已采集 ${res.ticker} 证据包（完整度 ${Math.round((res.coverage?.score || 0) * 100)}%）`);
       } else {
         message.error(res?.error?.message || "采集证据包失败");
       }
@@ -278,9 +278,9 @@ export default function PiBrainWorkbench() {
         dossiers.refresh();
         calibration.refresh();
         if (res.brain_ready && res.mode === "full_synthesis") {
-          message.success(`Pi 单大脑综合分析完成（${res.dossier?.ticker || target}）`);
+          message.success(`综合分析完成（${res.dossier?.ticker || target}）`);
         } else {
-          message.info("已采集完整 8 维真实证据包；登录后可自动产出 Pi 综合研判");
+          message.info("已采集证据包；登录 AI 渠道后可生成研判");
         }
       } else {
         message.error(res?.error?.message || "分析请求失败");
@@ -429,7 +429,7 @@ export default function PiBrainWorkbench() {
     chatAbortRef.current?.abort();
     try {
       await postV3("brain/pi/chat", { action: "abort" });
-      message.info("已向 Pi 单大脑发送中止信号");
+      message.info("已中止生成");
     } catch (err) {
       message.error(String(err.message || err));
     }
@@ -479,9 +479,9 @@ export default function PiBrainWorkbench() {
         bordered
         title={
           <Space size={8} wrap>
-            <span>Pi 量化分析</span>
+            <span>量化综合分析</span>
             <Tag color={st?.installed ? "processing" : "error"}>
-              {st?.installed ? `pi v${st.version || "?"}` : "未安装"}
+              {st?.installed ? `v${st.version || "?"}` : "未安装"}
             </Tag>
             <Tag color={readyProviders.length > 0 ? "success" : "warning"}>
               {readyProviders.length > 0 ? `${readyProviders.length} 个渠道就绪` : "未登录"}
@@ -508,8 +508,8 @@ export default function PiBrainWorkbench() {
               value={depth}
               onChange={setDepth}
               options={[
-                { label: "全量 8 维", value: "full" },
-                { label: "快路径", value: "quick" },
+                { label: "完整分析", value: "full" },
+                { label: "快速分析", value: "quick" },
               ]}
             />
             <Input
@@ -534,7 +534,7 @@ export default function PiBrainWorkbench() {
               disabled={Boolean(busyMode && busyMode !== "analyze")}
               onClick={handleAnalyze}
             >
-              开始综合分析
+              开始分析
             </Button>
           </Space>
 
@@ -557,12 +557,12 @@ export default function PiBrainWorkbench() {
                     <Space size={8} wrap>
                       <Select
                         size="small"
-                        style={{ width: 150 }}
+                        style={{ width: 140 }}
                         value={cfgDraft?.adapter || "pi"}
                         onChange={(v) => setCfgDraft((p) => ({ ...(p || {}), adapter: v }))}
                         options={[
-                          { value: "pi", label: "Pi（默认单大脑）" },
-                          { value: "claude-code", label: "Claude Code（可选）" },
+                          { value: "pi", label: "Pi" },
+                          { value: "claude-code", label: "Claude Code" },
                         ]}
                       />
                       <Select
@@ -603,7 +603,7 @@ export default function PiBrainWorkbench() {
                         options={THINKING_OPTIONS}
                       />
                       <Button size="small" type="primary" loading={busyMode === "config"} onClick={handleSaveConfig}>
-                        保存大脑配置
+                        保存配置
                       </Button>
                     </Space>
                     <Table
@@ -660,8 +660,8 @@ export default function PiBrainWorkbench() {
           bordered
           title={
             <Space size={8} wrap>
-              <span>8 维全量证据包 · {activeDossier.ticker}</span>
-              <Tag color="blue">{activeDossier.depth === "full" ? "full 全量" : "quick 快路径"}</Tag>
+              <span>证据包 · {activeDossier.ticker}</span>
+              <Tag color="blue">{activeDossier.depth === "full" ? "完整" : "快速"}</Tag>
               {cov ? capTag(cov.confidence_cap) : null}
             </Space>
           }
@@ -795,7 +795,7 @@ export default function PiBrainWorkbench() {
             <Alert
               type="error"
               showIcon
-              message="Pi 单大脑推理失败"
+              message="分析失败"
               description={analysisResult.brain_error.message || analysisResult.brain_error.code}
             />
           ) : null}
@@ -859,7 +859,7 @@ export default function PiBrainWorkbench() {
                     <div key={item.id || idx} style={{ marginBottom: 8 }}>
                       <Space size={4} wrap style={{ marginBottom: 2 }}>
                         <Tag color={item.role === "user" ? "blue" : item.role === "error" ? "error" : "green"}>
-                          {item.role === "user" ? "我" : item.role === "error" ? "错误" : item.streaming ? "Pi（生成中…）" : "Pi"}
+                          {item.role === "user" ? "我" : item.role === "error" ? "错误" : item.streaming ? "分析助手（生成中…）" : "分析助手"}
                         </Tag>
                         {(item.tools || []).map((t, tidx) => (
                           <Tag key={t.id || tidx} color={t.isError ? "error" : t.done ? "cyan" : "processing"}>
@@ -881,7 +881,7 @@ export default function PiBrainWorkbench() {
                 }}
               >
                 <label htmlFor="pi-chat-input" className="visually-hidden">
-                  向 Pi 提问
+                  输入研究问题
                 </label>
                 <Space.Compact style={{ width: "100%" }}>
                   <Input

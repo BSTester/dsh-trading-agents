@@ -87,23 +87,23 @@ TOOL_DOCS = {
     "/api/v3/brain": "决策大脑只读视图：最近一轮策略 run（?market= 只过滤 decision）、"
                      "数据源健康与 SDK/Headless 通道状态。"
                      + _READ_NOTE,
-    "/api/v3/brain/pi/status": "Pi 单大脑（pi.dev）状态与主流 AI 订阅/API 就绪探测（ChatGPT / Google AI Ultra / "
-                               "Claude / Gemini / Copilot / DeepSeek / Grok 等），绝不回显凭据值。"
+    "/api/v3/brain/pi/status": "AI 分析引擎状态与主流订阅/API 就绪探测（ChatGPT / Google AI Ultra / "
+                               "Claude / Gemini / Copilot / DeepSeek / Grok 等）。"
                                + _READ_NOTE,
-    "/api/v3/brain/pi/models": "查询 Pi RPC 当前可用的跨厂商模型清单（未登录任何 Provider 时返回空数组）。"
+    "/api/v3/brain/pi/models": "查询当前可用的跨厂商模型清单（未登录任何 Provider 时返回空数组）。"
                                + _READ_NOTE,
-    "/api/v3/brain/pi/config": "更新 Pi 单大脑默认模型、Provider、思考等级与分析深度配置（落本地 pi-brain.json，不触发交易）。",
-    "/api/v3/brain/pi/analyze": "一体化单大脑综合分析：先并发采集 8 维全量证据包与冲突矩阵，再由 Pi 单大脑输出结构化研判与反向证伪（不触发交易）。",
-    "/api/v3/brain/pi/chat": "与 Pi 单大脑交互对话（支持附带标的自动挂载最新证据包、steer 实时引导与 abort 中止，不触发交易）。",
-    "/api/v3/brain/pi/publish": "将 Pi 单大脑分析正文与来源一键发布到工作台研报 store（供研究页查看与 PDF/MD 导出，不触发交易）。",
-    "/api/v3/dossier": "8 维全量证据包（行情/资金/基本面/量化ML/宏观事件/新闻情绪与33类事件/账户风控/历史校准）并发聚合，"
+    "/api/v3/brain/pi/config": "更新默认模型、Provider、思考等级与分析深度配置（保存至本地配置文件）。",
+    "/api/v3/brain/pi/analyze": "综合分析：并发采集证据包与冲突矩阵，输出结构化研判与反向证伪。",
+    "/api/v3/brain/pi/chat": "交互式研究对话（支持附带标的自动挂载最新证据包、实时引导与中止）。",
+    "/api/v3/brain/pi/publish": "将分析正文与来源发布到工作台研报库（供研究页查看与 PDF/MD 导出）。",
+    "/api/v3/dossier": "标的证据包（行情/资金/基本面/量化ML/宏观事件/新闻情绪/账户风控/历史校准）并发聚合，"
                        "附带数据覆盖率 coverage 与跨维度冲突矩阵 conflict_matrix。"
                        + _READ_NOTE,
-    "/api/v3/dossiers": "查询历史落盘的全维证据包摘要列表（支持按 ticker / market 筛选）。" + _READ_NOTE,
-    "/api/v3/dossiers/detail": "按 dossier_id 读取单条已落盘的完整 8 维全量证据包与冲突矩阵详情。" + _READ_NOTE,
-    "/api/v3/calibration": "查询决策事后校准台账与 T+5/T+20 实际方向胜率汇总（无样本时显式返回 None，不伪造胜率）。"
+    "/api/v3/dossiers": "查询历史落盘的证据包摘要列表（支持按 ticker / market 筛选）。" + _READ_NOTE,
+    "/api/v3/dossiers/detail": "按 dossier_id 读取单条已落盘的证据包与冲突矩阵详情。" + _READ_NOTE,
+    "/api/v3/calibration": "查询决策事后校准台账与 T+5/T+20 实际方向胜率汇总。"
                            + _READ_NOTE,
-    "/api/v3/calibration/record": "登记一条单大脑结构化决策记录（含 dossier_id / rating / entry_price / invalidation_price），供后续事后校准。",
+    "/api/v3/calibration/record": "登记一条结构化决策记录（含 dossier_id / rating / entry_price / invalidation_price），供后续事后校准。",
     "/api/v3/calibration/evaluate": "按真实日 K 线批量回填待评估决策的 T+5/T+20 实际收益率与失效条件命中状态。",
     CREDENTIALS_PATH: "数据源凭据状态与只读连通性测试。action=status 读配置状态（是否已配置/来源/"
                       "掩码尾号，**绝不回显凭据值**）；action=test 用已保存凭据发一次真实只读请求并计时。"
@@ -450,7 +450,7 @@ REQUEST_PARAMS = {
         _p("record_calibration", "bool", "提取到结构化结论时是否同时登记进事后校准表（缺省 false）"),
     ),
     "/api/v3/brain/pi/chat": (
-        _p("message", "str", "发送给 Pi 单大脑的消息内容"),
+        _p("message", "str", "发送的研究问题或消息内容"),
         _p("ticker", "str", "附带标的代码时自动挂载最新全维证据包（可选）"),
         _p("depth", "str", "自动挂载证据包的深度：quick 或 full（缺省 quick）"),
         _p("streaming_behavior", "str", "流式运行中追加策略：steer 或 followUp（可选）"),
