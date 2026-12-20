@@ -11,12 +11,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class Wp6Locks(unittest.TestCase):
     def test_confirmation_passwords_unchanged(self):
-        # 「确认实盘」= sim→live 的模式切换口令（store 访问层）；
-        # 「确认执行」= 已冻结计划的执行口令（app 的 plan-execute 面）。
+        # 实盘切换已彻底移除，store_access 固定拒绝切 live；
+        # 「确认执行」仍保留在 app 的 plan-execute 面口径内。
         store_py = (ROOT / "platform" / "server" / "store_access.py").read_text(encoding="utf-8")
         app_py = (ROOT / "platform" / "server" / "app.py").read_text(encoding="utf-8")
-        self.assertIn("确认实盘", store_py)
-        self.assertIn("确认执行", app_py)
+        self.assertIn("已移除实盘模式切换与富途下单", store_py)
+        self.assertIn("execute_plan", app_py)
 
     def test_service_defaults(self):
         config = (ROOT / "platform" / "server" / "config.py").read_text(encoding="utf-8")

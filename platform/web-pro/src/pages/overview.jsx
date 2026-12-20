@@ -600,8 +600,8 @@ export default function OverviewPage() {
         extra={
           <Space size={12} wrap>
             <Badge
-              status={mode === "live" ? "error" : "processing"}
-              text={mode === "live" ? "LIVE 实盘" : mode ? "SIM 模拟盘" : "模式未知"}
+              status="processing"
+              text="本地模拟盘 · 10万共享资金"
             />
             <Text type="secondary" style={{ ...MONO, fontSize: 12 }}>
               {fmt.stamp(ov && ov.generated_at)}
@@ -648,6 +648,38 @@ export default function OverviewPage() {
           />
         </ProCard>
       )}
+
+      {/* ①b 10 万 CNY 跨市场共享资金池与自动交易状态条 */}
+      {ov && ov.paper_account ? (
+        <ProCard
+          bordered
+          size="small"
+          title={
+            <Space size={8} wrap>
+              <span>本地 10 万 CNY 跨市场共享资金池</span>
+              <Tag color={ov.paper_account.auto_trade_enabled ? "success" : "default"}>
+                {ov.paper_account.auto_trade_enabled ? "全机会自动交易 · 已开启" : "全机会自动交易 · 已关闭"}
+              </Tag>
+            </Space>
+          }
+          extra={
+            <Typography.Link href="#/execution">进入本地模拟交易与自动执行 →</Typography.Link>
+          }
+        >
+          <Descriptions
+            size="small"
+            column={{ xs: 2, sm: 3, lg: 6 }}
+            items={[
+              { key: "cash", label: "可用共享现金", children: <Text strong style={MONO}>{`¥${numOr(ov.paper_account.available_cash_base, 2)}`}</Text> },
+              { key: "mv", label: "跨市场总市值", children: <Text style={MONO}>{`¥${numOr(ov.paper_account.market_value_base, 2)}`}</Text> },
+              { key: "sh", label: "A 股持仓 (CNY)", children: <Text style={MONO}>{`${ov.paper_account.market_breakdown?.SH?.positions_count ?? 0} 只 · ¥${numOr(ov.paper_account.market_breakdown?.SH?.market_value_base, 2)}`}</Text> },
+              { key: "hk", label: "港股持仓 (HKD→CNY)", children: <Text style={MONO}>{`${ov.paper_account.market_breakdown?.HK?.positions_count ?? 0} 只 · ¥${numOr(ov.paper_account.market_breakdown?.HK?.market_value_base, 2)}`}</Text> },
+              { key: "us", label: "美股持仓 (USD→CNY)", children: <Text style={MONO}>{`${ov.paper_account.market_breakdown?.US?.positions_count ?? 0} 只 · ¥${numOr(ov.paper_account.market_breakdown?.US?.market_value_base, 2)}`}</Text> },
+              { key: "auto", label: "自动成交 / 总成交", children: <Text style={MONO}>{`${ov.paper_account.counts?.auto_executed ?? 0} / ${ov.paper_account.counts?.total_fills ?? 0} 笔`}</Text> },
+            ]}
+          />
+        </ProCard>
+      ) : null}
 
       {/* ② 三通道状态 3 卡 */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>

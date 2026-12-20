@@ -34,7 +34,7 @@ from pathlib import Path
 from fastapi import Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from server import store_access, v3_calibration, v3_dossier
+from server import paper_autotrade, store_access, v3_calibration, v3_dossier
 
 __all__ = [
     "BrainAdapter",
@@ -1182,6 +1182,15 @@ def analyze_with_pi(v3_run, home, payload, *, adapter: BrainAdapter | None = Non
         if rec_res.get("ok"):
             cal_rec = rec_res.get("record")
 
+    auto_trade = None
+    if structured is not None and payload.get("auto_trade", True) is not False:
+        try:
+            auto_trade = paper_autotrade.process_brain_decision(
+                home, dossier, structured, v3_run=v3_run
+            )
+        except Exception as auto_err:  # noqa: BLE001
+            auto_trade = {"ok": False, "error": str(auto_err)[:200]}
+
     return {
         "ok": True,
         "mode": "full_synthesis",
@@ -1194,6 +1203,7 @@ def analyze_with_pi(v3_run, home, payload, *, adapter: BrainAdapter | None = Non
         },
         "structured_decision": structured,
         "calibration_record": cal_rec,
+        "auto_trade": auto_trade,
         "source": "platform/v3_dossier + pi_brain",
         "as_of": _utc_now(),
     }

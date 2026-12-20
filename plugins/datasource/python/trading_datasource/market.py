@@ -202,7 +202,9 @@ def fetch_a_share(ticker, period, limit):
                                      period=PERIOD_TO_AKSHARE[period], adjust="qfq")
         time_col = "day"
     else:  # 1d
-        frame = ak.stock_zh_a_daily(symbol=sina_symbol(code), adjust="qfq")
+        # akshare 1.20.46+ 将 stock_zh_a_daily 更名为 stock_zh_a_hist_sina
+        sina_fn = getattr(ak, "stock_zh_a_hist_sina", None) or getattr(ak, "stock_zh_a_daily")
+        frame = sina_fn(symbol=sina_symbol(code), adjust="qfq")
         time_col = "date"
     bars = []
     for row in frame.tail(limit).itertuples(index=False):

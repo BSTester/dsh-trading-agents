@@ -841,6 +841,19 @@ export default function PiBrainWorkbench() {
               </Descriptions.Item>
             </Descriptions>
           ) : null}
+          {analysisResult.auto_trade ? (
+            <Alert
+              type={analysisResult.auto_trade.counts?.executed > 0 ? "success" : "info"}
+              showIcon
+              style={{ marginBottom: 12 }}
+              message="本地模拟盘自动交易联动结果"
+              description={
+                analysisResult.auto_trade.skipped
+                  ? analysisResult.auto_trade.reason
+                  : `成交 ${analysisResult.auto_trade.counts?.executed ?? 0} 笔 · 跳过 ${analysisResult.auto_trade.counts?.skipped ?? 0} 笔 · 幂等去重 ${analysisResult.auto_trade.counts?.duplicate_skipped ?? 0} 笔`
+              }
+            />
+          ) : null}
           {analysisResult.analysis && analysisResult.analysis.markdown ? (
             <div style={{ marginTop: 8 }}>
               <Markdown text={analysisResult.analysis.markdown} />

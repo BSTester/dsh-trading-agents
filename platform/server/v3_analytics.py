@@ -76,7 +76,7 @@ from typing import Optional
 from fastapi import Request
 from starlette.responses import JSONResponse
 
-from server import v3_db, v3_math, v3_ml, v3_universe
+from server import paper_autotrade, v3_db, v3_math, v3_ml, v3_universe
 # FR-DATA-003：历史数据读取一律经 ``server.data.cache``（PIT 唯一入口）。本模块不再自己
 # 写 ``announced_at <= as_of`` / ``date <= as_of`` / ``ts <= today`` 的过滤，也不自己开
 # 只读连接——口径与连接方式都收敛到那一个模块。
@@ -1742,7 +1742,7 @@ def strategy_run(v3_run, home, payload=None):
                              "；扩维因子无数据，仅用价量动量")
                           + "）"),
                 "riskLevel": "低" if (score or 0) > 0.5 else "中",
-                "action_hint": "经审批后由工作台受约束入口执行",
+                "action_hint": "已接入本地模拟盘自动交易引擎（10 万 CNY 跨市场共享资金池）",
             })
         for item in reduces:
             proposals.append({
@@ -1751,7 +1751,7 @@ def strategy_run(v3_run, home, payload=None):
                 "targetWeightPct": 0,
                 "basis": f"扩展综合 z={_plain(_rank_key(item))}（排名末位）",
                 "riskLevel": "中",
-                "action_hint": "经审批后由工作台受约束入口执行",
+                "action_hint": "已接入本地模拟盘自动交易引擎（10 万 CNY 跨市场共享资金池）",
             })
         stages["PET"] = {"proposals": len(proposals)}
 
@@ -1759,8 +1759,26 @@ def strategy_run(v3_run, home, payload=None):
                    "universe_source": universe_source, "stages": stages,
                    "proposals": proposals}
         persist_error = append_strategy_run(home, summary)
+        auto_trade = None
+        if proposals and payload.get("auto_trade", True) is not False:
+            try:
+                # 复用本轮已采集的最新真实收盘价作为参考价，避免二次行情请求
+                latest_prices = {}
+                for t_sym, t_bars in klines.items():
+                    if t_bars:
+                        c_val = t_bars[-1].get("c") if isinstance(t_bars[-1], dict) else None
+                        if c_val is not None:
+                            latest_prices[t_sym] = float(c_val)
+                auto_trade = paper_autotrade.process_strategy_proposals(
+                    home,
+                    summary,
+                    v3_run=v3_run,
+                    price_resolver=lambda s, _m=latest_prices: _m.get(s),
+                )
+            except Exception as auto_err:  # noqa: BLE001
+                auto_trade = {"ok": False, "error": str(auto_err)[:200]}
         result = {"ok": True, "run": summary, "market": code,
-                  "universe_source": universe_source}
+                  "universe_source": universe_source, "auto_trade": auto_trade}
         if persist_error:
             result["persistError"] = persist_error
             result["note"] = "流水线已完成，但结果落盘失败（GET /api/v3/strategy 可能读不到这一轮）"

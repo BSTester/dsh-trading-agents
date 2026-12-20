@@ -162,12 +162,16 @@ function PipelineCard({ env, refresh, ticker, market }) {
 
   const runRound = async () => {
     setBusy(true);
-    setNote({ tone: "info", text: `正在跑真实流水线 PDAT→PET（market=${market}，只出调仓建议提案，不下单）…` });
+    setNote({ tone: "info", text: `正在跑真实流水线 PDAT→PET（market=${market}，开启自动交易时将自动提交至本地模拟盘）…` });
     // 研究动作只由人工点击触发；载荷显式带 market，universe 随市场
     const body = await postV3("strategy/run", { topN: 2, window: 20, market });
     setBusy(false);
     if (OK(body)) {
-      setNote({ tone: "ok", text: `已触发真实流水线（market=${(body.run || {}).market || market}）：as_of ${fmt.stamp((body.run || {}).asOf)}${body.persistError ? ` · 落盘失败：${body.persistError}` : ""}` });
+      const ac = body.auto_trade?.counts;
+      const autoSuffix = ac
+        ? ` · 自动交易：成交 ${ac.executed || 0} / 跳过 ${ac.skipped || 0} / 幂等去重 ${ac.duplicate_skipped || 0}`
+        : "";
+      setNote({ tone: "ok", text: `已触发真实流水线（market=${(body.run || {}).market || market}）：as_of ${fmt.stamp((body.run || {}).asOf)}${autoSuffix}${body.persistError ? ` · 落盘失败：${body.persistError}` : ""}` });
       refresh();
     } else {
       setNote({ tone: "err", text: `流水线失败：${envError(body, `POST /api/v3/strategy/run（market=${market}）失败`)}` });
@@ -182,7 +186,7 @@ function PipelineCard({ env, refresh, ticker, market }) {
         <Space>
           <Text type="secondary" style={{ fontSize: 12 }}>研究轮记录 as_of {run ? fmt.stamp(run.asOf) : "—"}</Text>
           <Button size="small" type="primary" loading={busy} onClick={runRound}
-            title={`POST /api/v3/strategy/run {topN:2, window:20, market:${market}}：只由人工点击触发，产物是调仓建议提案（不下单）`}>
+            title={`POST /api/v3/strategy/run {topN:2, window:20, market:${market}}：产出调仓提案并按自动交易开关提交本地模拟盘`}>
             新建研究轮
           </Button>
         </Space>

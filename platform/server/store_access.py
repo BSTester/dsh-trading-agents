@@ -453,12 +453,17 @@ def endpoints():
 
 
 def read_mode(home):
-    """store.js:84-91 readMode：文件缺失=sim，内容非法抛错（不静默回退）。"""
+    """读取运行模式：平台仅支持本地模拟交易（sim），已移除实盘模式。
+
+    文件缺失返回 ``sim``；若残留旧版 ``live`` 文本则自动归一为 ``sim``；
+    其他非法损坏内容仍 fail-closed 抛错。
+    """
     try:
         content = mode_file(home).read_text(encoding="utf-8")
     except FileNotFoundError:
         return "sim"
-    return mode_value(content.strip())
+    val = mode_value(content.strip())
+    return "sim" if val == "live" else val
 
 
 def read_store(home):
@@ -763,9 +768,13 @@ def _record_confirmation_event(home, kind, request, note=None):
 
 
 def switch_mode(home, mode=None, expected_mode=None, confirmation=None):
-    """store.js:226-240 switchMode：校验顺序逐条一致，返回字段名一致。"""
+    """已移除实盘切换：仅允许保留本地模拟交易（sim），切至 live 一律拒绝。"""
     mode_value(mode)
     mode_value(expected_mode)
+    if mode == "live":
+        raise WorkbenchError(
+            "已移除实盘模式切换与富途下单：本平台仅支持本地 SQLite 模拟交易（100,000 CNY 港/美/A 股共享资金池）"
+        )
 
     def apply(state):
         current = read_mode(home)
@@ -773,12 +782,8 @@ def switch_mode(home, mode=None, expected_mode=None, confirmation=None):
             raise WorkbenchError("Account mode changed; refresh before switching")
         if _active_leases(home):
             raise WorkbenchError("有账户调用正在进行，请结束后切换")
-        if mode == "live" and current != "live" and confirmation != "确认实盘":
-            raise WorkbenchError("请输入「确认实盘」；切换模式不等于授权下单")
-        _atomic_write(mode_file(home), f"{mode}\n")
-        if mode != current:
-            _event(state, {"kind": "mode_changed", "mode": mode, "previous_mode": current})
-        return {"mode": mode, "previous_mode": current, "order_authorized": False}
+        _atomic_write(mode_file(home), "sim\n")
+        return {"mode": "sim", "previous_mode": current, "order_authorized": False}
 
     return _update(home, apply)
 

@@ -138,8 +138,9 @@ def load_data(ticker, start, source):
     code = to_futu_symbol(ticker).split(".")[1]
     if source == "sina":
         prefix = {"6": "sh", "9": "sh", "4": "bj", "8": "bj"}.get(code[0], "sz")
-        df = ak.stock_zh_a_daily(symbol=f"{prefix}{code}",
-                                 start_date=start.replace("-", ""), adjust="qfq")
+        sina_fn = getattr(ak, "stock_zh_a_hist_sina", None) or getattr(ak, "stock_zh_a_daily")
+        df = sina_fn(symbol=f"{prefix}{code}",
+                     start_date=start.replace("-", ""), adjust="qfq")
         df = df.rename(columns={"date": "date", "open": "open", "high": "high",
                                 "low": "low", "close": "close", "volume": "volume"})
         df["date"] = df["date"].astype(str)

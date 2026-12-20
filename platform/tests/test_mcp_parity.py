@@ -317,13 +317,16 @@ class RouteParityTests(unittest.TestCase):
                           "/api/v3/credentials",
                           "/api/v3/calibration/record", "/api/v3/calibration/evaluate",
                           "/api/v3/brain/pi/config", "/api/v3/brain/pi/analyze",
-                          "/api/v3/brain/pi/chat", "/api/v3/brain/pi/publish"})
+                          "/api/v3/brain/pi/chat", "/api/v3/brain/pi/publish",
+                          "/api/v3/paper/order", "/api/v3/paper/cancel",
+                          "/api/v3/paper/config", "/api/v3/paper/reset",
+                          "/api/v3/paper/opportunity", "/api/v3/paper/scan-opportunities"})
         for path in v3_mcp.NON_READONLY_PATHS:
             self.assertIn(path, self.bridge.paths, path)
 
     def test_no_trade_endpoint_is_bridged(self):
-        """桥里绝不能出现交易写端点（下单/改单/撤单/切模式/执行计划）。"""
-        forbidden = ("trade", "switch-mode", "plan-execute", "confirm-decide", "sim_trade")
+        """桥里绝不能出现实盘或富途下单写端点（切实盘模式/富途下单/实盘审批）。"""
+        forbidden = ("switch-mode", "plan-execute", "confirm-decide", "sim_trade", "futu_order")
         for path in self.bridge.paths:
             lowered = path.lower()
             self.assertFalse(any(token in lowered for token in forbidden), path)

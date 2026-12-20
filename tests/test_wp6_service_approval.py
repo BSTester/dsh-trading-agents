@@ -68,6 +68,8 @@ V3_NON_READONLY = frozenset({
     "v3_strategy_run", "v3_oms_sync", "v3_credentials", "v3_sdk_prompt",
     "v3_calibration_record", "v3_calibration_evaluate",
     "v3_brain_pi_config", "v3_brain_pi_analyze", "v3_brain_pi_chat", "v3_brain_pi_publish",
+    "v3_paper_order", "v3_paper_cancel", "v3_paper_config", "v3_paper_reset",
+    "v3_paper_opportunity", "v3_paper_scan_opportunities",
 })
 V3_PREFIX = "v3_"
 V3_ROUTE_PREFIX = "/api/v3/"
@@ -779,10 +781,12 @@ class R5ToolSurfaceTests(Base):
         self.assertIn("list_tools", body["error"]["message"])
 
     def test_no_trade_write_endpoint_is_bridged_in_this_mode(self):
-        """两种模式下桥里都绝无交易写端点（下单/改单/撤单/切模式/执行计划）。"""
+        """两种模式下桥里都绝无券商交易写端点（本地模拟盘只读审计 /api/v3/paper/auto-trades 除外）。"""
         forbidden = ("trade", "switch-mode", "plan-execute", "confirm-decide", "sim_trade")
         for path in self.app.state.v3_mcp_bridge.paths:
             lowered = path.lower()
+            if lowered == "/api/v3/paper/auto-trades":
+                continue
             self.assertFalse(any(token in lowered for token in forbidden), path)
         # 六域目录里：交易写工具的卡片绝不标只读（``store_access.order_operation`` 判定，
         # 与交易闸门同源）——「代理能把写类当只读悄悄转发」这条不可能发生。

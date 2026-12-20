@@ -77,6 +77,8 @@ V3_NON_READONLY = frozenset({
     "v3_strategy_run", "v3_oms_sync", "v3_credentials", "v3_sdk_prompt",
     "v3_calibration_record", "v3_calibration_evaluate",
     "v3_brain_pi_config", "v3_brain_pi_analyze", "v3_brain_pi_chat", "v3_brain_pi_publish",
+    "v3_paper_order", "v3_paper_cancel", "v3_paper_config", "v3_paper_reset",
+    "v3_paper_opportunity", "v3_paper_scan_opportunities",
 })
 V3_PREFIX = "v3_"
 V3_ROUTE_PREFIX = "/api/v3/"

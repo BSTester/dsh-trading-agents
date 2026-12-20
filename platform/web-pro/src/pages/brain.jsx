@@ -500,7 +500,7 @@ export default function BrainPage() {
         }
         extra={
           <Space size={12} wrap>
-            <Badge status={mode === "live" ? "error" : "processing"} text={mode === "live" ? "LIVE 实盘" : mode ? "SIM 模拟盘" : "模式未知"} />
+            <Badge status="processing" text="本地模拟盘" />
             <Text style={{ ...MONO, fontSize: 12 }}>权益 {fmt.money(ov && ov.equity && ov.equity.current)}</Text>
             <Typography.Link onClick={refreshAll}>刷新</Typography.Link>
           </Space>

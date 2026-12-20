@@ -52,17 +52,21 @@ function prefersReducedMotion() {
     && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** 页头：统一市场切换 + 模式徽章 + 数据时点 */
+/** 页头：统一市场切换 + 本地模拟盘状态与自动交易徽章 + 数据时点 */
 function HeaderExtra() {
   const overview = useV3("overview", {});
-  const mode = overview.value?.mode ?? null;
+  const paper = overview.value?.paper_account ?? null;
+  const autoOn = paper ? Boolean(paper.auto_trade_enabled) : true;
+  const equityText = paper && Number.isFinite(Number(paper.total_equity_base))
+    ? `¥${Number(paper.total_equity_base).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    : null;
   return (
     <Space size="middle">
       <MarketPicker />
-      <Tooltip title="当前交易模式">
+      <Tooltip title="已移除实盘切换与富途下单；港/美/A 股共享本地 100,000 CNY 模拟资金池">
         <Badge
-          status={mode === "live" ? "error" : "processing"}
-          text={mode ? (mode === "live" ? "LIVE 实盘" : "SIM 模拟盘") : "模式未知"}
+          status={autoOn ? "processing" : "default"}
+          text={`本地模拟盘 · ${autoOn ? "自动交易开" : "自动交易关"}${equityText ? ` · ${equityText}` : ""}`}
         />
       </Tooltip>
       <Typography.Text type="secondary" style={{ fontSize: 12, fontVariantNumeric: "tabular-nums" }}>

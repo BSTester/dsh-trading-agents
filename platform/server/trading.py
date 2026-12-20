@@ -71,6 +71,7 @@ except ImportError:
     from trading_core import store as core_store
 
 from server import futu_data
+from server import paper_trading
 from server import store_access
 from server.store_access import WorkbenchError
 # FR-DATA-003：历史数据读取的唯一入口（PIT）。本模块的本地日线风险基准价经它取数。
@@ -1904,15 +1905,144 @@ class OpenApiBroker:
                 "completed": data.get("completed")}
 
 
-def default_broker(home=None):
-    """TradeGate 的默认适配器：``futu_channel=openapi`` → OpenApiBroker，否则 WP7 FutuBroker。
+class LocalPaperBroker:
+    """完全本地化的 SQLite 多市场模拟盘适配器（唯一默认交易通道，零富途下单依赖）。
 
-    默认（未配置 openapi 通道/凭据）返回的仍是 **原样的 FutuBroker**：live 写先置拒绝、
-    sim 走 sim_trade_* 工具、live 查询走 account_* 工具——WP7 行为逐字不变（不变式 2）。
+    港股（HK）、美股（US）、A 股（SH/SZ/BJ）共享同一笔 100,000 CNY 初始本金，
+    所有下单/撤单/改单/持仓/委托/成交/资金查询均直接落盘并读取 ``<home>/paper_trading.db``。
+    任何 ``live`` 模式请求一律显式拒绝。
     """
-    if futu_data.load_channel(home) == futu_data.CHANNEL_OPENAPI:
-        return OpenApiBroker(home=home)
-    return FutuBroker()
+
+    supports_live_write = False
+    is_local_paper = True
+
+    def __init__(self, home=None, engine=None):
+        self.home = home
+        self._engine = engine
+
+    def _eng(self):
+        return self._engine if self._engine is not None else paper_trading.get_engine(self.home)
+
+    @staticmethod
+    def _reject_live(mode):
+        if mode == "live":
+            raise BrokerUnavailable(
+                "已移除实盘交易与富途下单通道：本平台仅支持本地 SQLite 模拟交易（100,000 CNY 跨市场共享资金池）"
+            )
+
+    def place(self, order, mode="sim"):
+        self._reject_live(mode)
+        eng = self._eng()
+        otype = str(order.get("order_type") or ("LIMIT" if order.get("price") is not None else "MARKET")).upper()
+        if otype not in ("MARKET", "LIMIT"):
+            otype = "LIMIT" if order.get("price") is not None else "MARKET"
+        try:
+            out = eng.place_order(
+                symbol=order["symbol"],
+                side=order["side"],
+                qty=int(order["qty"]),
+                price=order.get("price"),
+                order_type=otype,
+                market_price=order.get("price"),
+                client_order_id=order.get("client_order_id"),
+                source_kind=str(order.get("source_kind") or "workbench"),
+                reason=order.get("remark") or "工作台本地模拟委托",
+            )
+        except paper_trading.PaperOrderError as err:
+            return {"status": "rejected", "err": f"{err.code}: {err.message}"}
+        ord_row = out["order"]
+        return {
+            "status": "submitted",
+            "broker_order_id": ord_row["order_id"],
+            "paper_status": ord_row["status"],
+            "fill": out.get("fill"),
+            "order": ord_row,
+        }
+
+    def modify(self, order, mode="sim"):
+        self._reject_live(mode)
+        eng = self._eng()
+        old_id = order.get("order_id")
+        if old_id:
+            try:
+                eng.cancel_order(str(old_id))
+            except paper_trading.PaperOrderError as err:
+                return {"status": "rejected", "err": f"改单撤旧失败：{err.message}"}
+        return self.place(order, mode)
+
+    def cancel(self, order, mode="sim"):
+        self._reject_live(mode)
+        eng = self._eng()
+        try:
+            out = eng.cancel_order(str(order.get("order_id") or ""))
+        except paper_trading.PaperOrderError as err:
+            return {"status": "rejected", "err": f"{err.code}: {err.message}"}
+        return {"status": "submitted", "broker_order_id": out["order"]["order_id"]}
+
+    def positions(self, mode="sim"):
+        self._reject_live(mode)
+        return self._eng().positions_groups_view()
+
+    def orders(self, mode="sim"):
+        self._reject_live(mode)
+        return self._eng().orders_groups_view(only_open=False)
+
+    def funds(self, mode="sim"):
+        self._reject_live(mode)
+        return self._eng().funds_groups_view()
+
+    def trade_max_qty(self, payload, mode="sim"):
+        self._reject_live(mode)
+        payload = payload if isinstance(payload, dict) else {}
+        code = payload.get("code") or payload.get("symbol")
+        price = payload.get("price")
+        if not code or price is None:
+            raise ValueError("trade_max_qty 需提供 code 与正数 price")
+        return self._eng().max_qty_view(symbol=str(code), price=float(price))
+
+    def orders_open(self, payload, mode="sim"):
+        self._reject_live(mode)
+        payload = payload if isinstance(payload, dict) else {}
+        return self._eng().orders_groups_view(only_open=True, market=payload.get("market"))
+
+    def orders_history(self, payload, mode="sim"):
+        self._reject_live(mode)
+        payload = payload if isinstance(payload, dict) else {}
+        return self._eng().orders_groups_view(
+            only_open=False,
+            market=payload.get("market"),
+            limit=int(payload.get("limit") or 100),
+        )
+
+    def orders_detail(self, payload, mode="sim"):
+        self._reject_live(mode)
+        payload = payload if isinstance(payload, dict) else {}
+        oid = str(payload.get("order_id") or "").strip()
+        if not oid:
+            raise ValueError("orders_detail 需提供 order_id")
+        rows = [o for o in self._eng().list_orders(limit=500) if o["order_id"] == oid or o["client_order_id"] == oid]
+        if not rows:
+            raise ValueError(f"未找到本地模拟订单 {oid}")
+        return {"mode": "sim", "source": "local/paper_trading.db", "as_of": _iso_now(), "order": rows[0]}
+
+    def deals_today(self, payload, mode="sim"):
+        self._reject_live(mode)
+        payload = payload if isinstance(payload, dict) else {}
+        return self._eng().deals_groups_view(today_only=True, market=payload.get("market"))
+
+    def deals_history(self, payload, mode="sim"):
+        self._reject_live(mode)
+        payload = payload if isinstance(payload, dict) else {}
+        return self._eng().deals_groups_view(
+            today_only=False,
+            market=payload.get("market"),
+            limit=int(payload.get("limit") or 100),
+        )
+
+
+def default_broker(home=None):
+    """TradeGate 的唯一默认适配器：完全本地 SQLite 模拟盘（已移除富途下单与实盘通道）。"""
+    return LocalPaperBroker(home=home)
 
 
 
@@ -2175,10 +2305,8 @@ class TradeGate:
         #      （fail-safe：没显式声明支持 live 写，就不得写 live）。
         if mode == "live" and not getattr(self.broker, "supports_live_write", False):
             return _envelope_fail("trading/broker-unavailable", LIVE_WRITE_UNAVAILABLE)
-        # 2.6) sim 通道能力边界（WP8 任务 6）：sim_trade_place_order/modify 只支持限价当日单
-        #      （core_broker.place 的 order_type=1 锁定口径），扩展字段在 sim 下**如实拒绝**
-        #      ——不静默丢弃、不落 OMS/风控行、零券商调用（适配层还有第二道守卫）。
-        if mode == "sim":
+        # 2.6) sim 通道能力边界：本地 SQLite 模拟盘支持 LIMIT / MARKET；外部旧适配器才限制仅限价单
+        if mode == "sim" and not getattr(self.broker, "is_local_paper", False):
             unsupported = _sim_unsupported(clean)
             if unsupported:
                 return _envelope_fail("trading/broker-unavailable", SIM_LIMIT_REFUSAL,

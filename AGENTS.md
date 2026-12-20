@@ -39,8 +39,12 @@
 
 - **分支**：本仓库直接提交 `main`（既有惯例）；每次提交保持三套测试全绿。
 - **测试**：`~/.dsh/trading-venv/bin/python -B -m unittest discover -s tests`、
+  `~/.dsh/trading-venv/bin/python -B -m unittest discover -s platform/tests`、
   `node --test tests/*.test.mjs`、`cd platform/web-pro && npm test`（工作台是 antd pro 单页，
   由 FastAPI 挂在根路径 `/`；构建串行：`flock /tmp/probuild.lock npm run build`）。
-- **交易边界**：任何下单/改单/撤单/切模式/执行计划都只经工作台受约束入口；
-  研究侧（值班模式、研究院）**永不下单、永不启用策略**——启用只能由人在 Web 点批准。
-- **数据诚实**：取不到数据就说取不到，标注来源与 as_of，不用估算值替代。
+- **本地模拟交易与边界**：本仓库**已彻底移除实盘模式（`live`）与富途下单通道**；富途 OpenAPI / OpenD / MCP
+  **仅用于只读行情/K 线/盘口/F10/资金流等市场数据**。所有交易执行均落盘在本地 SQLite 模拟盘
+  （`<home>/paper_trading.db`，港股/美股/A 股共享 100,000 CNY 初始资金池，经 `/api/v3/paper/*` 与工作台受约束入口）。
+  全平台机会（策略流水线提案、Pi 单大脑结构化决策、三市场扫描器、直接机会接口）默认开启本地自动模拟交易（可在工作台或 `/api/v3/paper/config` 开关与调整风控上限）；
+  值班研究院任务产出继续仅写入研究页与规则候选池。
+- **数据诚实**：取不到数据就说取不到，标注来源与 as_of（含 FX 汇率是否静态兜底），不用估算值替代。

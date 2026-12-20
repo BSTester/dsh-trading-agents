@@ -960,7 +960,8 @@ class PushRuntime:
         try:
             self._quote, self._trade = self._build_clients()
             for client in (self._quote, self._trade):
-                await client.start()
+                if client is not None:
+                    await client.start()
         except Exception as error:  # noqa: BLE001 —— 推送启动失败不影响服务主路径
             self._last_error = f"{type(error).__name__}: {error}"[:300]
             await self.stop()
@@ -994,9 +995,8 @@ class PushRuntime:
         if self._trade_factory is not None:
             trade = self._trade_factory(self._trade_url, provider, common)
         else:
-            trade = TradePushClient(self._trade_url, provider,
-                                    on_event=self._on_trade_event,
-                                    on_reconnect=self._on_trade_reconnect, **common)
+            # 已移除富途下单与实盘交易通道，富途 WS 推送仅保留只读行情连接（quote）。
+            trade = None
         return quote, trade
 
     def _credential_store_loader(self):

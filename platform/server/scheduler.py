@@ -10,6 +10,7 @@ import sqlite3
 import sys
 import threading
 import traceback
+from datetime import datetime, timezone
 from pathlib import Path
 
 try:
@@ -141,6 +142,19 @@ def build_tick(home, jobs=None, now=None, conn=None):
                     v3_headless.scheduler_tick(str(home))
                 except Exception as error:  # noqa: BLE001
                     _record_last_error(connection, now, error)
+            # 第四段：本地模拟盘定时机会扫描（每 15 分钟至多一次，开启 auto_trade_enabled 且未触发 kill 时运行；
+            # 绝不阻断主调度链）。
+            try:
+                from server import paper_autotrade, paper_trading
+                eng = paper_trading.get_engine(str(home))
+                if eng.get_config().get("auto_trade_enabled", True):
+                    last_scan = store.kv_get(connection, "paper:last_scan_ts") or {}
+                    now_ts = int(datetime.now(timezone.utc).timestamp())
+                    if now_ts - int(last_scan.get("ts") or 0) >= 900:
+                        store.kv_set(connection, "paper:last_scan_ts", {"ts": now_ts})
+                        paper_autotrade.scan_and_execute_opportunities(str(home), engine=eng)
+            except Exception as error:  # noqa: BLE001
+                _record_last_error(connection, now, error)
         finally:
             if close_after:
                 connection.close()
