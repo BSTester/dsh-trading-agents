@@ -59,6 +59,11 @@ const DENY_PREFIXES = [
   'v3_oms_sync',
   'v3_strategy_run',
   'v3_sdk',
+  'v3_calibration_record',
+  'v3_calibration_evaluate',
+  'v3_brain_pi_config',
+  'v3_brain_pi_analyze',
+  'v3_brain_pi_chat',
   'admin_cancel',
   'admin_prune',
 ]

@@ -981,6 +981,8 @@ def create_app(home=None, dist=None, config=None, analytics=None, series=None, c
                        # 两者都只暴露**只读**端点 + 一个需人工口令的会话下发端点，
                        # 且各自带写/交易工具白名单；注册顺序在静态兜底之前。
                        "v3_sdk", "v3_headless",
+                       # 单大脑架构（pi.dev）：8 维全量证据包 + 决策事后校准 + Pi 大脑适配器
+                       "v3_dossier", "v3_calibration", "pi_brain",
                        # 2026-09-20：规格 §8.3 监控落地——Prometheus 文本出口 ``/metrics``。
                        # 必须排在下面的 ``/{path:path}`` 静态兜底之前注册，否则会被 SPA
                        # 兜底当成静态路径吃掉（返回 index.html，而不是指标文本）。

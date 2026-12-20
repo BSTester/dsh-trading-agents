@@ -58,6 +58,11 @@ NON_READONLY_PATHS = frozenset({
     "/api/v3/oms/sync",       # 重写本地 OMS 台账（不出订单）
     "/api/v3/sdk/prompt",     # 起 Harness 子进程 / 下发提示词 + 追加审计（要口令，写类）
     CREDENTIALS_PATH,         # POST 面写/清凭据（桥内封死，见上）
+    "/api/v3/calibration/record",    # 落盘单大脑决策记录（不触发交易）
+    "/api/v3/calibration/evaluate",  # 按真实日 K 线回填 T+5/T+20 校准结果（不触发交易）
+    "/api/v3/brain/pi/config",       # 保存 Pi 大脑模型/思考等级配置（不触发交易）
+    "/api/v3/brain/pi/analyze",      # 触发 Pi 单大脑综合分析（只读研究，不触发交易）
+    "/api/v3/brain/pi/chat",         # 触发 Pi 单大脑交互对话（只读研究，不触发交易）
 })
 
 #: 桥内封死的动作（**先于** endpoint 调用判定，口令/参数都改变不了这条分支）。
@@ -81,6 +86,23 @@ TOOL_DOCS = {
     "/api/v3/brain": "决策大脑只读视图：最近一轮策略 run（?market= 只过滤 decision）、"
                      "数据源健康与 SDK/Headless 通道状态。"
                      + _READ_NOTE,
+    "/api/v3/brain/pi/status": "Pi 单大脑（pi.dev）状态与主流 AI 订阅/API 就绪探测（ChatGPT / Google AI Ultra / "
+                               "Claude / Gemini / Copilot / DeepSeek / Grok 等），绝不回显凭据值。"
+                               + _READ_NOTE,
+    "/api/v3/brain/pi/models": "查询 Pi RPC 当前可用的跨厂商模型清单（未登录任何 Provider 时返回空数组）。"
+                               + _READ_NOTE,
+    "/api/v3/brain/pi/config": "更新 Pi 单大脑默认模型、Provider、思考等级与分析深度配置（落本地 pi-brain.json，不触发交易）。",
+    "/api/v3/brain/pi/analyze": "一体化单大脑综合分析：先并发采集 8 维全量证据包与冲突矩阵，再由 Pi 单大脑输出结构化研判与反向证伪（不触发交易）。",
+    "/api/v3/brain/pi/chat": "与 Pi 单大脑交互对话（支持附带标的自动挂载最新证据包、steer 实时引导与 abort 中止，不触发交易）。",
+    "/api/v3/dossier": "8 维全量证据包（行情/资金/基本面/量化ML/宏观事件/新闻情绪与33类事件/账户风控/历史校准）并发聚合，"
+                       "附带数据覆盖率 coverage 与跨维度冲突矩阵 conflict_matrix。"
+                       + _READ_NOTE,
+    "/api/v3/dossiers": "查询历史落盘的全维证据包摘要列表（支持按 ticker / market 筛选）。"
+                        + _READ_NOTE,
+    "/api/v3/calibration": "查询决策事后校准台账与 T+5/T+20 实际方向胜率汇总（无样本时显式返回 None，不伪造胜率）。"
+                           + _READ_NOTE,
+    "/api/v3/calibration/record": "登记一条单大脑结构化决策记录（含 dossier_id / rating / entry_price / invalidation_price），供后续事后校准。",
+    "/api/v3/calibration/evaluate": "按真实日 K 线批量回填待评估决策的 T+5/T+20 实际收益率与失效条件命中状态。",
     CREDENTIALS_PATH: "数据源凭据状态与只读连通性测试。action=status 读配置状态（是否已配置/来源/"
                       "掩码尾号，**绝不回显凭据值**）；action=test 用已保存凭据发一次真实只读请求并计时。"
                       "**写操作（save/clear）在 MCP 面封死**：凭据写入只能由人在独立 Web 的设置页完成"
@@ -313,6 +335,9 @@ PARAM_DOCS = {
     "until": "结束时间（ISO 字符串，按 started_at 前缀比较）",
     "qty": "数量（与 price 一起算订单金额）",
     "side": "交易方向（BUY / SELL；仅作读数标注）",
+    "depth": "全维证据包采集深度：quick（快路径）或 full（全量，含 ML 模型与宏观，缺省 full）",
+    "save": "是否把生成的证据包落盘 SQLite（true|false，缺省 true）",
+    "check_providers": "是否逐个探测主流 AI 订阅/API 就绪状态（true|false，缺省 true）",
 }
 #: 同名不同义的少数端点在此写清（键为 (路径, 参数名)）。
 PARAM_DOCS_OVERRIDES = {
@@ -390,6 +415,43 @@ REQUEST_PARAMS = {
         _p("rebalanceDays", "int", "调仓周期天数（1..500，缺省 5）", minimum=1, maximum=500),
         _p("limit", "int", "取数根数（60..2000，缺省 500）", minimum=60, maximum=2000),
         _p("market", "str", "市场标注：SH / HK / US（缺省按标的代码前缀推断）"),
+    ),
+    "/api/v3/calibration/record": (
+        _p("ticker", "str", "标的代码，如 SH.600519", required=True),
+        _p("rating", "str", "五档评级：Buy / Overweight / Hold / Underweight / Sell", required=True),
+        _p("market", "str", "市场：SH / HK / US（可选）"),
+        _p("dossier_id", "str", "关联的证据包 ID（可选）"),
+        _p("entry_price", "number", "参考入场价（可选）"),
+        _p("invalidation_price", "number", "失效条件价（可选）"),
+        _p("invalidation_rule", "str", "失效条件文字描述（可选）"),
+        _p("thesis", "str", "核心判断依据（可选）"),
+        _p("coverage_score", "number", "证据包完整度评分 0..1（可选）"),
+        _p("as_of", "str", "判断基准日 YYYY-MM-DD（可选）"),
+    ),
+    "/api/v3/calibration/evaluate": (
+        _p("ticker", "str", "仅回填某个标的（留空则回填全部待评估记录）"),
+    ),
+    "/api/v3/brain/pi/config": (
+        _p("adapter", "str", "大脑适配器：pi（默认）或 claude-code"),
+        _p("provider", "str", "默认 AI Provider，如 openai / google-ai-ultra / anthropic / deepseek"),
+        _p("model", "str", "默认模型 ID 或匹配模式"),
+        _p("thinking", "str", "思考强度：off / minimal / low / medium / high / xhigh / max"),
+        _p("default_depth", "str", "默认采集深度：quick 或 full"),
+        _p("timeout_seconds", "int", "单次推理超时秒数（10..900）", minimum=10, maximum=900),
+    ),
+    "/api/v3/brain/pi/analyze": (
+        _p("ticker", "str", "标的代码，如 SH.600519（留空默认取市场首标）"),
+        _p("market", "str", "市场：SH / HK / US（可选）"),
+        _p("depth", "str", "采集深度：quick 或 full（缺省按配置）"),
+        _p("question", "str", "用户补充分析问题（可选）"),
+        _p("record_calibration", "bool", "提取到结构化结论时是否同时登记进事后校准表（缺省 false）"),
+    ),
+    "/api/v3/brain/pi/chat": (
+        _p("message", "str", "发送给 Pi 单大脑的消息内容"),
+        _p("ticker", "str", "附带标的代码时自动挂载最新全维证据包（可选）"),
+        _p("depth", "str", "自动挂载证据包的深度：quick 或 full（缺省 quick）"),
+        _p("streaming_behavior", "str", "流式运行中追加策略：steer 或 followUp（可选）"),
+        _p("action", "str", "设为 abort 时中止当前运行中的 Pi 会话"),
     ),
 }
 

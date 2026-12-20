@@ -314,7 +314,10 @@ class RouteParityTests(unittest.TestCase):
         # Harness SDK 下发（起子进程 + 落审计）/ 凭据（且凭据写在桥内被封死）。
         self.assertEqual(v3_mcp.NON_READONLY_PATHS,
                          {"/api/v3/strategy/run", "/api/v3/oms/sync", "/api/v3/sdk/prompt",
-                          "/api/v3/credentials"})
+                          "/api/v3/credentials",
+                          "/api/v3/calibration/record", "/api/v3/calibration/evaluate",
+                          "/api/v3/brain/pi/config", "/api/v3/brain/pi/analyze",
+                          "/api/v3/brain/pi/chat"})
         for path in v3_mcp.NON_READONLY_PATHS:
             self.assertIn(path, self.bridge.paths, path)
 

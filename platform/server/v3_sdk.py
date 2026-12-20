@@ -162,6 +162,11 @@ WRITE_TOOL_PREFIXES = (
     "v3_oms_sync",       # 重写本地 OMS 台账
     "v3_strategy_run",   # 落盘一轮研究流水线
     "v3_sdk",            # 本模块自己的端点（含 prompt 写端点）不得回喂给会话
+    "v3_calibration_record",    # 落盘单大脑决策记录
+    "v3_calibration_evaluate",  # 批量回填事后校准结果
+    "v3_brain_pi_config",       # 保存 Pi 大脑模型/思考等级配置
+    "v3_brain_pi_analyze",      # 触发 Pi 单大脑分析（不得回喂给会话递归调用）
+    "v3_brain_pi_chat",         # 触发 Pi 单大脑对话（不得回喂给会话递归调用）
     "admin_cancel",      # admin_cancel_run / admin_cancel_stale
     "admin_prune",       # admin_prune_runs
 )
