@@ -54,40 +54,34 @@ client.js 于 WP7 退役删除）。两份表由 `tests/test_labels.py` 解析�
 回退表存在的唯一理由是**渲染历史记录**：旧台账/旧预览/旧研报里只有 `BUY`、
 `buy`、`open`、`Buy` 这类英文码，界面必须能翻成中文。
 
-## 产品定位
+## 产品定位（单大脑全维量化平台 · Web + Desktop 双形态）
 
-本项目是 **DeepSeek Harness 的对话模式与插件组合**，不是独立交易终端。
-Harness 是唯一 AI 对话、分析请求和交易指令入口。工作台自 WP6 起是
-**独立 Web（FastAPI 单进程托管）**，也是唯一工作台界面——Harness 内 legacy 面板
-已于 WP7 退役（用户决策 2026-09-16，随独立服务承接全部工作台能力而移除）。
-独立 Web 只用于研报结果、交易动态、量化信息预览与模拟盘/实盘模式切换；
-Harness 内 `plugins/workbench` 保留 `tradingWorkbench` 服务锚
-（engine 对话工具与账户策略的进程内依赖），不再有任何 UI。
+本项目已重构为 **Pi 单大脑全维量化投研与交易平台**（同时保留 DeepSeek Harness 插件兼容）：
+彻底移除 12 角色多空/风控辩论，改为「**8 维全量确定性证据包（`v3_dossier`）+ 冲突矩阵 + Pi 单大脑综合研判（`pi_brain`）+ T+5/T+20 事后校准（`v3_calibration`）**」。
+工作台由 FastAPI 单进程统一托管，同时支持**独立 Web 访问**（`http://127.0.0.1:8397`）与 **Electron 独立桌面应用**（`desktop/`，打包 macOS `.dmg` / Windows `.exe`）。
 
 ```text
-用户 ↔ Harness 对话 / 工作台业务确认（服务进程内 Web 卡片作答，唯一确认通道）
+用户 ↔ 独立 Web 工作台 / Electron 桌面端 / Harness 对话
       │
-      ├─ trading-agents skill + Harness 子代理
-      │    └─ 富途 MCP（只读研究）/ fin_news / fin_sentiment / web 取数
+      ├─ Pi 单大脑适配器（platform/server/pi_brain.py，pi --mode rpc --no-builtin-tools）
+      │    ├─ 支持主流 AI 订阅与 API（ChatGPT / Google AI Ultra / Claude / Gemini / Copilot / DeepSeek / Grok / Ollama）
+      │    ├─ 安全扩展（platform/pi-brain/extensions/quant-safety.ts）：禁用本地读写与写交易工具，仅挂 /mcp/ro 只读面
+      │    └─ 单大脑技能（skills/quant-analysis/SKILL.md）：quick / full 全维研判 + 冲突裁决 + 反向证伪
       │
-      ├─ engine：启动研究 → 发布研报；量化预览；futu 写类 guard 拒绝并指引工作台
-      │    └─ Python 量化计算（不替代券商成交）
+      ├─ 确定性全维证据引擎（platform/server/v3_dossier.py + v3_calibration.py）
+      │    ├─ 8 维并发聚合：行情量价 / 资金面 / 基本面 / 量化因子与ML / 宏观事件 / 新闻情绪与33类事件 / 账户风控 / 历史校准
+      │    ├─ 覆盖率置信上限（coverage）+ 跨维度冲突矩阵（conflict_matrix）
+      │    └─ 事后校准台账（decision_calibration）：按真实日 K 线回填 T+5 / T+20 胜率与失效条件命中
       │
-      └─ quantwb trade_*/account_* 工具 → 观察最终响应（写需服务进程内业务确认）
+      └─ 交易闸门与受约束执行（唯一交易入口，研究侧永不越权）
                 │
                 ▼
-      独立服务进程（platform/，FastAPI + uvicorn 单进程；WP7 独立量化平台）
-        ├─ 服务内调度器（吸收 daemon 作业链：sync→quality→factors_snapshot；
-        │   心跳/告警协议不变，daemon CLI 保留为手动入口）
-        ├─ POST /api/wb/<endpoint>（envelope 契约）→ V3 控制台（设计稿原样页面 + /api/v3 数据注入）
-        ├─ /mcp（mcp SDK streamable-http，74 工具）→ Harness 的 mcp__quantwb__*
-        ├─ 交易闸门：mode → 时段闸门（WP19：非可委托时段即拒，撤单放行）
-        │   → 风控 8 规则（kill=规则 1）→ 业务确认（Web 卡片，进程内）
-        │   └ broker 适配（sim；live 经 OpenAPI place/modify/cancel/order-confirm，
-        │     未经真实 live 下单验证——sim→live 冒烟属 P4 人工准入）
-        ├─ WS 推送（富途行情/交易事件 → OMS+告警；对账兜底轮询保留）
-        └─ 静态托管 platform/web/dist；同一份 store/模式/指令文件
-           （与 Harness 进程无网络互通，靠原子写 + 文件锁互斥）
+      独立服务进程（platform/，FastAPI + uvicorn 单进程）
+        ├─ 服务内调度器（sync→quality→factors_snapshot→enqueue_research）
+        ├─ /api/v3/*（含 /api/v3/dossier、/api/v3/calibration、/api/v3/brain/pi/*）与 /api/wb/*
+        ├─ /mcp（全局）与 /mcp/ro（严格只读面，供 Pi 单大脑与只读研究使用）
+        ├─ 交易闸门：mode → 时段闸门 → 风控 8 规则 → 人工 Web 确认卡片 → broker 适配
+        └─ 静态托管 platform/web-pro/dist（Web 与 Electron 桌面端共用同一份构建产物）
 ```
 
 **明确不做**：第二个聊天窗口、浏览器直接持有富途 token、

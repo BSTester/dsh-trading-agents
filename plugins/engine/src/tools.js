@@ -48,13 +48,13 @@ export function registerEngineTools(ctx, defineTool, quant = runQuant) {
   const register = spec => ctx.tools.register(defineTool({ ...spec, output: spec.output ?? jsonOutput }));
   register({
     name: "run_trading_analysis",
-    description: "在 Harness 中启动投研记录，返回 run id 和后续工作流；不私自调用 LLM、不生成无数据报告。随后加载 trading-agents skill，在当前会话/子代理完成取数与12角色研究，再用 research_publish 发布。",
+    description: "启动一条投研记录，返回 run id 和后续工作流；不私自调用 LLM、不生成无数据报告。随后加载 quant-analysis 技能，基于 8 维全量证据包与冲突矩阵完成单大脑综合分析，再用 research_publish 发布。",
     parameters: { ticker: { type: "string", required: true, description: "标的代码" } },
     async execute(args, exec) {
       const run = store.beginResearch({ ticker: ticker(args.ticker), session_id: sessionId(exec) });
       return { ...run,
         previous_reports: store.snapshot().reports.filter(row => row.ticker === run.ticker).slice(0, 3),
-        next_step: "由 Harness 加载 trading-agents skill，使用原生数据工具和子代理完成六阶段研究。读取当前账户持仓、交易频率，标注来源及时间；数据不足不得编造。完成后调用 research_publish(run_id, ticker, rating, report, sources)。本工具只启动记录，尚未产出研报。",
+        next_step: "在 Harness 或 Pi 单大脑中加载 quant-analysis 技能，调用 v3_dossier 获取 8 维全量证据包与冲突矩阵，完成综合研判与反向证伪。标注数据来源及时间；数据不足不得编造。完成后调用 research_publish(run_id, ticker, rating, report, sources)。本工具只启动记录，尚未产出研报。",
       };
     },
   });
