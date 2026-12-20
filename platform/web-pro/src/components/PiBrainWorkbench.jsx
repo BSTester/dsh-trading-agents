@@ -474,28 +474,24 @@ export default function PiBrainWorkbench() {
 
   return (
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
-      {/* 1. Pi 单大脑引擎与 AI 订阅接入状态 */}
+      {/* 1. Pi 量化分析引擎 */}
       <ProCard
         bordered
         title={
           <Space size={8} wrap>
-            <span>Pi 单大脑全维量化分析引擎</span>
+            <span>Pi 量化分析</span>
             <Tag color={st?.installed ? "processing" : "error"}>
-              {st?.installed ? `pi.dev v${st.version || "?"}` : "Pi CLI 未安装"}
+              {st?.installed ? `pi v${st.version || "?"}` : "未安装"}
             </Tag>
             <Tag color={readyProviders.length > 0 ? "success" : "warning"}>
-              {readyProviders.length > 0 ? `已就绪 ${readyProviders.length} 个 AI 渠道` : "待登录 AI 订阅 / API"}
+              {readyProviders.length > 0 ? `${readyProviders.length} 个渠道就绪` : "未登录"}
             </Tag>
           </Space>
         }
         extra={
-          <Space size={8} wrap>
-            <Tag color="blue">单大脑 · 零多智能体辩论</Tag>
-            <Tag color="green">仅 /mcp/ro 只读 · 永不下单</Tag>
-            <Button size="small" loading={probing} onClick={handleProbeProviders}>
-              探测 AI 订阅状态
-            </Button>
-          </Space>
+          <Button size="small" loading={probing} onClick={handleProbeProviders}>
+            探测渠道
+          </Button>
         }
       >
         <Space direction="vertical" size={10} style={{ width: "100%" }}>
@@ -505,32 +501,32 @@ export default function PiBrainWorkbench() {
               style={{ width: 170, ...MONO }}
               value={ticker}
               onChange={(e) => setTicker(e.target.value)}
-              placeholder="标的代码 如 SH.600519"
+              placeholder="如 SH.600519"
               addonBefore="标的"
             />
             <Segmented
               value={depth}
               onChange={setDepth}
               options={[
-                { label: "full 全量 8 维", value: "full" },
-                { label: "quick 快路径", value: "quick" },
+                { label: "全量 8 维", value: "full" },
+                { label: "快路径", value: "quick" },
               ]}
             />
             <Input
-              style={{ width: 280 }}
+              style={{ width: 240 }}
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
-              placeholder="可选追问（如：当前估值与趋势是否匹配）"
+              placeholder="可选追问"
             />
             <Checkbox checked={recordCal} onChange={(e) => setRecordCal(e.target.checked)}>
-              结论写入事后校准
+              写入事后校准
             </Checkbox>
             <Button
               loading={busyMode === "dossier"}
               disabled={Boolean(busyMode && busyMode !== "dossier")}
               onClick={handleFetchDossier}
             >
-              仅采集 8 维证据包
+              采集证据包
             </Button>
             <Button
               type="primary"
@@ -538,11 +534,11 @@ export default function PiBrainWorkbench() {
               disabled={Boolean(busyMode && busyMode !== "analyze")}
               onClick={handleAnalyze}
             >
-              Pi 单大脑综合分析
+              开始综合分析
             </Button>
           </Space>
 
-          {/* 可折叠：主流 AI 订阅 / API 登录指引与模型参数配置 */}
+          {/* 可折叠：AI 渠道与模型配置 */}
           <Collapse
             size="small"
             items={[
@@ -550,9 +546,9 @@ export default function PiBrainWorkbench() {
                 key: "providers",
                 label: (
                   <Space size={8}>
-                    <span>主流 AI 订阅与 API 渠道接入（ChatGPT / Google AI Ultra / Claude / Gemini / Copilot / DeepSeek / Grok / Kimi / Qwen / OpenRouter）</span>
+                    <span>AI 渠道与模型配置</span>
                     <Text type="secondary" style={{ fontSize: 11 }}>
-                      当前默认：{liveCfg.provider || "自动选择"} / {liveCfg.model || "默认模型"} · 思考等级 {liveCfg.thinking || "medium"}
+                      {liveCfg.provider || "自动"} / {liveCfg.model || "默认"} · {liveCfg.thinking || "medium"}
                     </Text>
                   </Space>
                 ),
@@ -694,7 +690,7 @@ export default function PiBrainWorkbench() {
               </Col>
               <Col xs={24} md={14}>
                 {conflicts.length === 0 ? (
-                  <Alert type="success" showIcon message="跨维度冲突矩阵：未检测到显著分歧或高危事件冲突" />
+                  <Alert type="success" showIcon message="无显著维度冲突" />
                 ) : (
                   <Space direction="vertical" size={6} style={{ width: "100%" }}>
                     {conflicts.map((item) => (
@@ -742,11 +738,11 @@ export default function PiBrainWorkbench() {
         </ProCard>
       ) : null}
 
-      {/* 3. Pi 单大脑综合研判与追问对话 */}
+      {/* 3. 综合研判 */}
       {analysisResult ? (
         <ProCard
           bordered
-          title="Pi 单大脑综合研判与反向证伪"
+          title="综合研判"
           extra={
             <Space size={8} wrap>
               {analysisResult.analysis && analysisResult.analysis.markdown ? (
@@ -764,15 +760,15 @@ export default function PiBrainWorkbench() {
                     loading={busyMode === "publish"}
                     onClick={handlePublishReport}
                   >
-                    发布到研究报告页
+                    发布研报
                   </Button>
                 </>
               ) : null}
               <Tag color={analysisResult.brain_ready ? "success" : "warning"}>
                 {analysisResult.mode === "full_synthesis"
-                  ? "完整综合研判"
+                  ? "完整研判"
                   : analysisResult.mode === "dossier_only"
-                    ? "仅确定性证据包（待登录 AI）"
+                    ? "仅证据包"
                     : "推理异常"}
               </Tag>
             </Space>
@@ -832,16 +828,16 @@ export default function PiBrainWorkbench() {
         </ProCard>
       ) : null}
 
-      {/* 4. 单大脑交互追问 + 决策事后校准台账 */}
+      {/* 4. 交互追问 + 事后校准 */}
       <Row gutter={[12, 12]} className="mwg-deferred-section">
         <Col xs={24} lg={10}>
           <ProCard
             bordered
-            title="与 Pi 单大脑交互追问"
+            title="交互追问"
             extra={
               <Space size={8}>
                 <Checkbox checked={attachDossier} onChange={(e) => setAttachDossier(e.target.checked)}>
-                  附带当前标的证据包
+                  附带证据包
                 </Checkbox>
                 <Button size="small" danger ghost onClick={handleAbortChat}>
                   中止
@@ -850,11 +846,7 @@ export default function PiBrainWorkbench() {
             }
           >
             <Space direction="vertical" size={8} style={{ width: "100%" }}>
-              {chatHistory.length === 0 ? (
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  输入任意研究问题（例如：对比当前持仓集中度与 60 日区间分位，止损位应设在几倍 ATR？）。研究对话仅挂 /mcp/ro 只读面，绝不触发下单。
-                </Text>
-              ) : (
+              {chatHistory.length > 0 ? (
                 <div
                   role="log"
                   aria-live="polite"
@@ -867,7 +859,7 @@ export default function PiBrainWorkbench() {
                     <div key={item.id || idx} style={{ marginBottom: 8 }}>
                       <Space size={4} wrap style={{ marginBottom: 2 }}>
                         <Tag color={item.role === "user" ? "blue" : item.role === "error" ? "error" : "green"}>
-                          {item.role === "user" ? "我" : item.role === "error" ? "错误" : item.streaming ? "Pi 单大脑（流式生成中…）" : "Pi 单大脑"}
+                          {item.role === "user" ? "我" : item.role === "error" ? "错误" : item.streaming ? "Pi（生成中…）" : "Pi"}
                         </Tag>
                         {(item.tools || []).map((t, tidx) => (
                           <Tag key={t.id || tidx} color={t.isError ? "error" : t.done ? "cyan" : "processing"}>
@@ -876,12 +868,12 @@ export default function PiBrainWorkbench() {
                         ))}
                       </Space>
                       <div>
-                        <Text style={{ fontSize: 12.5, whiteSpace: "pre-wrap" }}>{item.text || (item.streaming ? "正在接收流式输出…" : "")}</Text>
+                        <Text style={{ fontSize: 12.5, whiteSpace: "pre-wrap" }}>{item.text || (item.streaming ? "正在生成…" : "")}</Text>
                       </div>
                     </div>
                   ))}
                 </div>
-              )}
+              ) : null}
               <form
                 onSubmit={(event) => {
                   event.preventDefault();
@@ -889,7 +881,7 @@ export default function PiBrainWorkbench() {
                 }}
               >
                 <label htmlFor="pi-chat-input" className="visually-hidden">
-                  向 Pi 单大脑提问
+                  向 Pi 提问
                 </label>
                 <Space.Compact style={{ width: "100%" }}>
                   <Input
@@ -897,7 +889,7 @@ export default function PiBrainWorkbench() {
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
                     onKeyDown={handleChatKeyDown}
-                    placeholder="向 Pi 单大脑提问（Enter 发送，中文输入法候选期不误触）"
+                    placeholder="输入研究问题，Enter 发送"
                   />
                   <Button type="primary" htmlType="submit" loading={busyMode === "chat"}>
                     发送
@@ -911,12 +903,12 @@ export default function PiBrainWorkbench() {
         <Col xs={24} lg={14}>
           <ProCard
             bordered
-            title={`决策事后校准台账（${label} ${market} · T+5 / T+20 真实日K回填）`}
+            title={`事后校准（${label}）`}
             loading={calibration.loading}
             extra={
               <Space size={8}>
                 <Button size="small" loading={busyMode === "eval"} onClick={handleEvaluateCalibration}>
-                  按真实K线回填校准
+                  回填校准
                 </Button>
                 <Typography.Link onClick={() => calibration.refresh()}>刷新</Typography.Link>
               </Space>
@@ -953,11 +945,7 @@ export default function PiBrainWorkbench() {
             {calItems.length === 0 ? (
               <Empty
                 image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={
-                  <Text type="secondary">
-                    {noSourceText("事后校准记录", "尚未登记任何单大脑决策；勾选「结论写入事后校准」后即可开始累积真实 T+5/T+20 反馈")}
-                  </Text>
-                }
+                description={<Text type="secondary">尚无校准记录</Text>}
               />
             ) : (
               <Table

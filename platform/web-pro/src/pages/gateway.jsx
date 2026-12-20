@@ -24,7 +24,7 @@ const { Text, Paragraph } = Typography;
  *   global=false → 「当前市场 {label} {market}」
  */
 function ScopeTag({ market, label, global = false, text }) {
-  const scope = text || (global ? "全局口径，不按市场拆分" : `当前市场 ${label} ${market}`);
+  const scope = text || (global ? "全局" : `${label} ${market}`);
   return (
     <Tag color={global ? "default" : "blue"} style={{ marginInlineEnd: 0 }}>
       {scope}
@@ -440,16 +440,11 @@ export default function GatewayPage() {
         ) : null}
         {!gateway.loading && !gateway.error ? (
           <Descriptions size="small" column={2} items={[
-            { key: "src", label: "数据来源", children: <Text code>/api/v3/gateway · /api/v3/metrics</Text> },
-            { key: "scope", label: "市场口径", children: `三通道 / 熔断 / 调用分布为全局口径（不按市场拆分）；调度作业带真实市场前缀，可按市场筛选（本页当前市场 ${label} ${market}）` },
-            { key: "hint", label: "通道语义", children: "MCP Bridge 由本服务挂载；SDK JSON-RPC 与 Headless CLI 未挂载（如实标注，不占位）" },
+            { key: "scope", label: "当前市场", children: `${label} ${market}` },
+            { key: "hint", label: "通道状态", children: "MCP Bridge 已挂载" },
           ]} />
         ) : null}
       </ProCard>
-
-      <Text type="secondary" style={{ fontSize: 11 }}>
-        口径：三通道卡为进程级全局口径（不按市场拆分），与当前市场 {label} {market} 无关；市场只影响下方调度作业历史的筛选视图。
-      </Text>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 12 }}>
         <McpChannelCard gateway={g} metrics={m} metricsEnv={metrics} />
@@ -493,13 +488,10 @@ export default function GatewayPage() {
         extra={<Space size={8} wrap>
           <ScopeTag market={market} label={label} global />
           {headlessLast.length === 0
-            ? <Tag color="warning">无数据源 · 本服务未挂载 Headless 子进程</Tag>
+            ? <Tag color="warning">无记录</Tag>
             : <Tag color="success">{`${headlessLast.length} 条`}</Tag>}
         </Space>}
       >
-        <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-          口径：Headless 通道为进程级全局口径（不按市场拆分）；「市场」列取记录里真实返回的 market 字段，没有就显示「—」，不推断。
-        </Text>
         {headlessLast.length === 0 ? (
           <Empty
             image={EMPTY_FRAME}
@@ -533,14 +525,10 @@ export default function GatewayPage() {
         extra={<Space size={8} wrap>
           <ScopeTag market={market} label={label} global />
           <Text type="secondary" style={{ fontSize: 12 }}>
-            {`定时规则 ${rules.length} 条（工具面不提供）· 作业历史 ${jobs.length} 条 · 心跳 ${fmt.dash(heartbeat.heartbeat)}`}
+            {`作业 ${jobs.length} 条 · 心跳 ${fmt.dash(heartbeat.heartbeat)}`}
           </Text>
         </Space>}
       >
-        <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-          {`口径：调度器与 daemon 心跳为全局调度台账（不按市场拆分）；每条作业带真实市场前缀（SH / HK / US / GLOBAL），
-          下面按该前缀筛选（纯前端过滤，不新增请求）。本页当前市场 ${label} ${market}。`}
-        </Text>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 12 }}>
           <div>
             <Text strong>daemon 心跳 · 实时</Text>
@@ -609,10 +597,6 @@ export default function GatewayPage() {
             {scheduler.note ? (
               <Paragraph type="secondary" style={{ fontSize: 11.5, marginTop: 8, marginBottom: 0 }}>{scheduler.note}</Paragraph>
             ) : null}
-            <Paragraph type="secondary" style={{ fontSize: 11.5, marginTop: 8, marginBottom: 0 }}>
-              本页调度开关不持久化：工具面没有可写规则表，规则改动只在 install/*.timer 与配置文件里完成。
-              定时规则为全局口径（不按市场拆分），各市场执行时刻由「接入与授权」页的自动流水线配置。
-            </Paragraph>
           </div>
         </div>
       </ProCard>
@@ -622,18 +606,15 @@ export default function GatewayPage() {
         bordered
         extra={
           <Space size={8} wrap>
-            <Tag color={tripped ? "error" : "success"}>{tripped ? "熔断已触发" : "未触发 · 保护待命"}</Tag>
+            <Tag color={tripped ? "error" : "success"}>{tripped ? "熔断已触发" : "未触发"}</Tag>
             <ScopeTag market={market} label={label} global />
             <Text type="secondary" style={{ fontSize: 12 }}>
-              {`服务端 kill=${scheduler.kill ? "true" : "false"} · halt=${scheduler.halt ? "true" : "false"} · critical=${scheduler.critical ? "true" : "false"}`}
+              {`kill=${scheduler.kill ? "true" : "false"} · halt=${scheduler.halt ? "true" : "false"} · critical=${scheduler.critical ? "true" : "false"}`}
             </Text>
           </Space>
         }
       >
-        <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-          口径：熔断保护为进程级全局口径（不按市场拆分），一个开关对所有市场生效。
-        </Text>
-        {/* 行业红线下单前闸门的 fail-open 窗口：这是熔断/保护面的真实缺口，必须可见 */}
+        {/* 行业红线下单前闸门的 fail-open 窗口 */}
         <Alert
           type={gateView.available && gateView.failOpen ? "warning" : "info"}
           showIcon
@@ -672,24 +653,15 @@ export default function GatewayPage() {
       >
         <NoSource
           what="Profile 与 Bundle"
-          why="工具面不返回 bundle 的名称 / 版本 / 条目数 / 加载状态；平台按角色运行，不使用 dsh profile"
+          why="工具面未返回 bundle 信息"
         />
-        <Paragraph type="secondary" style={{ fontSize: 11.5, marginTop: 10, marginBottom: 0 }}>
-          本页不保留任何占位条目；可用 bundle 清单见 Harness 侧 cordis.yml。Profile / Bundle 为全局口径（不按市场拆分）。
-        </Paragraph>
       </ProCard>
 
       <ProCard
         title="调用分布"
         bordered
-        extra={<Space size={8} wrap>
-          <ScopeTag market={market} label={label} global />
-          <Text type="secondary" style={{ fontSize: 12 }}>来源 /api/v3/metrics · 本服务进程内计数</Text>
-        </Space>}
+        extra={<ScopeTag market={market} label={label} global />}
       >
-        <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-          口径：调用分布为进程内计数（全局口径，不按市场拆分）——同一 handle 同时服务各市场工具。
-        </Text>
         {metrics.error ? (
           <NoSource what="调用分布" why={`/api/v3/metrics 取数失败：${metrics.error}`} type="error" />
         ) : metrics.loading && !metrics.value ? (

@@ -58,7 +58,7 @@ const numOr = (value, digits = 2) =>
  * text 可覆盖默认文案（例如台账口径的专门说明）。
  */
 function ScopeTag({ market, label, global = false, text }) {
-  const scope = text || (global ? "全局口径，不按市场拆分" : `当前市场 ${label} ${market}`);
+  const scope = text || (global ? "全局" : `${label} ${market}`);
   return (
     <Tag color={global ? "default" : "blue"} style={{ marginInlineEnd: 0 }}>
       {scope}
@@ -87,7 +87,7 @@ const LEDGER_SCOPE = "台账口径（不按市场拆分）";
  * 台账」——后者与代码不符（不实声明），本轮一并改正。
  */
 const BUILTIN_LIMITS = { singlePct: 2, drawdownPct: 15 };
-const BUILTIN_LIMIT_LABEL = "默认阈值（内置常量 v3_ops.LIMITS，后端未暴露字段）";
+const BUILTIN_LIMIT_LABEL = "内置常量";
 
 function errText(payload, fallback = "接口未返回原因") {
   const error = (payload && payload.error) || {};
@@ -164,11 +164,6 @@ function KpiCard({ label, value, tone, sub, spark, scope }) {
       <Text type="secondary" style={{ fontSize: 11 }}>
         {sub}
       </Text>
-      {scope ? (
-        <Text type="secondary" style={{ fontSize: 10.5, display: "block", marginTop: 2 }}>
-          口径：{scope}
-        </Text>
-      ) : null}
     </Card>
   );
 }
@@ -604,15 +599,12 @@ export default function OverviewPage() {
         }
         extra={
           <Space size={12} wrap>
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              平台（身体）× Harness（决策大脑）· 全局运行状态（不按市场拆分）· 环境 {mode || "—"}
-            </Text>
             <Badge
               status={mode === "live" ? "error" : "processing"}
               text={mode === "live" ? "LIVE 实盘" : mode ? "SIM 模拟盘" : "模式未知"}
             />
             <Text type="secondary" style={{ ...MONO, fontSize: 12 }}>
-              数据截至 {fmt.stamp(ov && ov.generated_at)}
+              {fmt.stamp(ov && ov.generated_at)}
             </Text>
             <Typography.Link onClick={refreshAll}>刷新</Typography.Link>
           </Space>
@@ -626,39 +618,22 @@ export default function OverviewPage() {
               <Alert
                 type="warning"
                 showIcon
-                message={noSourceText(`当前市场 ${label} ${market} 的系统概览（/api/v3/overview?market=${market}）`, overviewError)}
+                message={noSourceText(`系统概览`, overviewError)}
               />
             ) : null}
             <Space size={8} wrap>
               <ScopeTag market={market} label={label} />
-              <Text type="secondary" style={{ fontSize: 11 }}>
-                {marketEcho ? `接口回显 market=${String(marketEcho)}` : "接口未回显 market（按请求参数展示）"}
-              </Text>
               {universeSource ? (
                 <Text type="secondary" style={{ fontSize: 11 }}>
-                  {`标的池来源 universe_source=${String(universeSource)}`}
-                </Text>
-              ) : null}
-              {marketScopedText ? (
-                <Text type="secondary" style={{ fontSize: 11 }}>
-                  {`sections.market_scoped：${marketScopedText}`}
+                  {`标的池：${String(universeSource)}`}
                 </Text>
               ) : null}
             </Space>
-            <Text type="secondary" style={{ fontSize: 11 }}>
-              取数口径：overview / oms/orders / strategy 带 market={market}；metrics / brain / settings / audit
-              为全局口径（不按市场拆分）。数据来源：本服务 /api/v3/*（工作台工具面 / 富途行情 / 台账）·
-              取不到的项显式标注「无数据源」，页面不含占位数字
-            </Text>
           </Space>
         )}
       </ProCard>
 
-      {/* ① KPI 5 张（全部为台账口径，后端不按市场拆分权益） */}
-      <Text type="secondary" style={{ fontSize: 11 }}>
-        {`口径：KPI 五项（总资产 / 当日盈亏 / 年化收益 / 夏普 / 最大回撤）来自单一台账，为台账口径（不按市场拆分），
-        与上方市场选择无关；按市场过滤的是下面「待人工审批」的订单明细与「风控红线」的订单分子（market=${market}）。`}
-      </Text>
+      {/* ① KPI 5 张 */}
       {overview.error ? null : ov ? (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 12 }}>
           {kpis.map((kpi) => (
@@ -668,17 +643,13 @@ export default function OverviewPage() {
       ) : (
         <ProCard bordered loading={overview.loading}>
           <NoSource
-            what="KPI（总资产 / 当日盈亏 / 年化收益 / 夏普比率 / 最大回撤）"
+            what="KPI"
             why={errText(overview.value, "GET /api/v3/overview 未返回台账权益")}
           />
         </ProCard>
       )}
 
-      {/* ② 三通道状态 3 卡（进程级全局口径） */}
-      <Text type="secondary" style={{ fontSize: 11 }}>
-        {`口径：三通道（MCP Bridge / SDK JSON-RPC / Headless CLI）为进程级全局口径（不按市场拆分），
-        与当前市场 ${label} ${market} 无关；切换市场不会重取本区数据。`}
-      </Text>
+      {/* ② 三通道状态 3 卡 */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
         <ChannelCard
           name="MCP Bridge"
@@ -808,16 +779,12 @@ export default function OverviewPage() {
             </Text>
           }
         >
-          <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-            {`口径：研究流水线节点按当前市场 ${label} ${market} 过滤（/api/v3/strategy?market=${market}）；
-            审计链与 Headless 为全局口径（不按市场拆分）。`}
-          </Text>
           {strategyError ? (
             <Alert
               type="warning"
               showIcon
               style={{ marginBottom: 10 }}
-              message={noSourceText(`当前市场 ${label} ${market} 的研究流水线`, strategyError)}
+              message={noSourceText(`研究流水线`, strategyError)}
             />
           ) : null}
           {strategy.error ? (
@@ -825,25 +792,11 @@ export default function OverviewPage() {
           ) : timelineItems.length === 0 ? (
             <NoSource what="决策链路" why="审计链与流水线均无记录" />
           ) : (
-            <>
-              <Timeline items={timelineItems} />
-              <Divider style={{ margin: "8px 0" }} />
-              <Text type="secondary" style={{ fontSize: 11 }}>
-                本链路 {timelineItems.length} 节点 · 来源：研究流水线 /api/v3/strategy（当前市场 {label} {market}）· 工作台审计链
-                /api/v3/audit（全局口径，不按市场拆分）
-                {headlessLast.length ? " · Headless /api/v3/brain（全局口径，不按市场拆分）" : ""}
-              </Text>
-            </>
+            <Timeline items={timelineItems} />
           )}
         </ProCard>
 
         <ProCard title="风控红线" bordered loading={orders.loading || overview.loading}>
-          <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-            {`口径：订单明细按当前市场 ${label} ${market} 过滤（/api/v3/oms/orders?market=${market}）；
-            单笔占比的分母 NAV 以接口 nav_source 为准（本页不假定它按市场拆分）。
-            每行「上限」旁标注阈值来源：接口字段（industryGate.industryLimitPct / risk/industry.limitPct）、
-            台账原文（从订单 risk.reasons 回读闸门实际应用值）、或内置常量（后端未暴露且台账未回读到，按 v3_ops.LIMITS 标注）。`}
-          </Text>
           {ordersError ? (
             <Alert
               type="warning"
@@ -926,9 +879,6 @@ export default function OverviewPage() {
           </Space>
         }
       >
-        <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-          口径：Agent Loop 会话指标与工具调用分布为进程级全局口径（不按市场拆分），不随市场切换而改变。
-        </Text>
         <Descriptions
           size="small"
           column={4}
@@ -940,20 +890,6 @@ export default function OverviewPage() {
             { key: "effort", label: "推理强度", children: <Text type="secondary">无数据源</Text> },
           ]}
         />
-        <Alert
-          style={{ marginTop: 10 }}
-          type="warning"
-          showIcon
-          message={noSourceText(
-            "Agent Loop 会话指标（turn / token / 模型 / 推理强度）",
-            `${sdkReason}；Headless：${headlessReason}`,
-          )}
-          description={
-            <Text type="secondary" style={{ fontSize: 11 }}>
-              本页只提供研究流水线记录（见决策链路时间线）与进程内工具调用计数，不用设计稿里的占位轮次 / token 顶替。
-            </Text>
-          }
-        />
         <Divider style={{ margin: "12px 0 8px" }} orientation="left" orientationMargin={0}>
           <Text type="secondary" style={{ fontSize: 12 }}>
             工具调用 Top 5
@@ -962,19 +898,18 @@ export default function OverviewPage() {
         {metrics.error ? (
           <BlockError name="工具调用分布（/api/v3/metrics）" error={metrics.error} />
         ) : topTools.length === 0 ? (
-          <NoSource what="工具调用 Top 5" why="进程内调用计数为空（/api/v3/metrics 未返回任何工具计数）" />
+          <NoSource what="工具调用 Top 5" why="进程内调用计数为空" />
         ) : (
           <>
             <BarList items={topTools} />
             <Text type="secondary" style={{ fontSize: 11, display: "block", marginTop: 8 }}>
-              当前进程累计 · 共 {mcpCalls} 次调用 · 失败 {mcpErrors} 次 · 平均{" "}
-              {fmt.dash(mt && mt.mcp ? mt.mcp.avgMs : null)}ms · 来源 /api/v3/metrics（mcp.tools + wb.byTool）
+              共 {mcpCalls} 次 · 失败 {mcpErrors} 次 · 平均 {fmt.dash(mt && mt.mcp ? mt.mcp.avgMs : null)}ms
             </Text>
           </>
         )}
       </ProCard>
 
-      {/* ⑥ 待人工审批（按目标标的市场过滤） */}
+      {/* ⑥ 待人工审批 */}
       <ProCard
         title="待人工审批"
         bordered
@@ -983,15 +918,9 @@ export default function OverviewPage() {
           <Space size={8} wrap>
             <ScopeTag market={market} label={label} />
             <Tag color={manualOrders.length ? "warning" : "default"}>{manualOrders.length} 条待处理</Tag>
-            <Text type="secondary" style={{ fontSize: 11 }}>
-              执行入口唯一 · 所有执行动作须经人工审批
-            </Text>
           </Space>
         }
       >
-        <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-          {`口径：本卡订单明细按当前市场 ${label} ${market} 过滤（/api/v3/oms/orders?market=${market}）；单笔占比的分母为台账 NAV（台账口径，不按市场拆分）。`}
-        </Text>
         {orders.error ? (
           <BlockError name="待人工审批（/api/v3/oms/orders）" error={orders.error} />
         ) : manualOrders.length === 0 ? (
@@ -1060,9 +989,6 @@ export default function OverviewPage() {
           </Space>
         }
       >
-        <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-          口径：数据源探测与环境注入状态为全局口径（不按市场拆分）；本卡不按市场重取。
-        </Text>
         {settings.error ? (
           <BlockError name="数据源健康（/api/v3/settings）" error={settings.error} />
         ) : healthRows.length === 0 ? (
@@ -1095,16 +1021,12 @@ export default function OverviewPage() {
             </div>
             {probeData && probeData.checked_at ? (
               <Text type="secondary" style={{ fontSize: 11, display: "block", marginTop: 10 }}>
-                真实数据源探测 {Array.isArray(probeData.sources) ? probeData.sources.length : 0} 项 · 检查于{" "}
-                {fmt.stamp(probeData.checked_at)} · ok {probeData.summary ? fmt.dash(probeData.summary.ok) : "—"} /
-                warn {probeData.summary ? fmt.dash(probeData.summary.warn) : "—"} / fail{" "}
-                {probeData.summary ? fmt.dash(probeData.summary.fail) : "—"} · 来源 workbench sources（/api/v3/brain）
+                探测 {Array.isArray(probeData.sources) ? probeData.sources.length : 0} 项 · {fmt.stamp(probeData.checked_at)} ·
+                ok {probeData.summary ? fmt.dash(probeData.summary.ok) : "—"} /
+                warn {probeData.summary ? fmt.dash(probeData.summary.warn) : "—"} /
+                fail {probeData.summary ? fmt.dash(probeData.summary.fail) : "—"}
               </Text>
             ) : null}
-            <Text type="secondary" style={{ fontSize: 11, display: "block", marginTop: 6 }}>
-              来源 /api/v3/settings（富途 / AKShare / SEC EDGAR / Tushare 探测）+ /api/v3/metrics（workbench
-              工具面）· 全局口径（不按市场拆分）· 未配置的数据源按「未配置」如实展示，不估算可用性
-            </Text>
           </>
         )}
       </ProCard>

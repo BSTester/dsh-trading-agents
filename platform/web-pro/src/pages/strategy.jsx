@@ -232,10 +232,7 @@ function PipelineCard({ env, refresh, ticker, market }) {
               },
             ]}
           />
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            口径：/api/v3/strategy 只落盘最后一轮研究记录（本轮 market={runMarket || market}）；本轮回测标的 {ticker || "—"}。该接口**不下单**，PET 产物只是调仓建议提案。
-          </Text>
-          <MarketNote source={`GET /api/v3/strategy?market=${market}`} asOf={run.asOf} extra={runMarket ? `记录内 market=${runMarket}` : "记录未返回 market 字段"} />
+          <MarketNote source={`GET /api/v3/strategy?market=${market}`} asOf={run.asOf} />
         </Space>
       )}
       {note ? <Alert style={{ marginTop: 10 }} type={note.tone === "ok" ? "success" : note.tone === "err" ? "error" : "info"} showIcon message={note.text} /> : null}
@@ -883,11 +880,6 @@ export default function 策略与因子Page() {
       <Block title="无数据源项">
         <NoSourceCard />
       </Block>
-      <Text type="secondary" style={{ fontSize: 12 }}>
-        数据来源：/api/v3/strategy（研究流水线 PDAT→PET）· /api/v3/factors/matrix（因子矩阵 + 逐因子 IC）· /api/v3/ml/sweep（参数网格真实回测）·
-        /api/v3/ml/backtest（PIT 净值回测）· /api/v3/risk（风控阈值口径）。页面不含占位数字。
-        {" "}<Link href="/v3/strategy.html">对照设计稿原样版</Link>
-      </Text>
     </Space>
   );
 }

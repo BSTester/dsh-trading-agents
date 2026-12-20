@@ -222,17 +222,8 @@ export default function ToolsPage() {
       <ProCard
         title="工具域治理"
         bordered
-        extra={
-          <Space size={8} wrap>
-            <ScopeTag market={market} label={label} />
-            <Text type="secondary" style={{ fontSize: 12 }}>数据来源 /api/v3/tools · /api/v3/metrics · 工具面进程内计数</Text>
-          </Space>
-        }
+        extra={<ScopeTag market={market} label={label} />}
       >
-        <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-          {`口径：工具清单与调用计数为全局口径（工具面不按市场切分）——同一工具面同时服务 A股 / 港股 / 美股，
-          本页不按市场重取，也不向工具面传 market；当前页头市场为 ${label} ${market}，只影响下面「真实探测调用」使用的代码前缀。`}
-        </Text>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 24 }}>
           <Statistic title="工具总数" value={statText(summaryStats[0][1])} valueStyle={{ fontSize: 20 }} />
           <Statistic title="工具域" value={statText(summaryStats[1][1])} valueStyle={{ fontSize: 20 }} />
@@ -278,14 +269,10 @@ export default function ToolsPage() {
               onChange={(event) => setQuery(event.target.value)}
               style={{ width: 220 }}
             />
-            <Button size="small" loading={tools.loading} onClick={() => tools.refresh()}>同步工具清单</Button>
+            <Button size="small" loading={tools.loading} onClick={() => tools.refresh()}>同步清单</Button>
           </Space>
         }
       >
-        <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-          口径：目录为全局口径（工具面不按市场切分）；带「参数含市场」标记的工具，其说明提到市场或带市场前缀的代码
-          （如 SH. / HK. / US.），标注只引用 /api/v3/tools 的原文关键词，不推断参数结构。
-        </Text>
         {tools.loading && domainKeys.length === 0 ? <Text type="secondary">读取中…</Text> : null}
         {!tools.loading && tools.error ? (
           <NoSource what="六大工具域目录" why="目录取数失败（见上）" type="error" />
@@ -483,12 +470,9 @@ export default function ToolsPage() {
         extra={<Space size={8} wrap>
           <ScopeTag market={market} label={label} />
           <Text type="secondary" style={{ fontSize: 12 }}>
-            本服务进程内计数 · {`失败 ${fmt.dash(m.mcp?.errors)} / 调用 ${fmt.dash(m.mcp?.calls)}`}
+            {`失败 ${fmt.dash(m.mcp?.errors)} / 调用 ${fmt.dash(m.mcp?.calls)}`}
           </Text>
         </Space>}>
-        <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-          口径：调用次数 / 失败次数 / 延迟为进程级全局口径（工具面不按市场切分），不按市场拆分。
-        </Text>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 24 }}>
           <Statistic title="调用次数" value={statText(callsStat)} valueStyle={{ fontSize: 20 }} />
           <Statistic title="失败次数" value={statText(errorsStat)} valueStyle={{ fontSize: 20 }} />

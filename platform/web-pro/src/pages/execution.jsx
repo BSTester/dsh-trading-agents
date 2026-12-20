@@ -1322,11 +1322,6 @@ export default function 执行审批Page() {
           </Space>
         </ProCard>
       </Block>
-      <Text type="secondary" style={{ fontSize: 12 }}>
-        数据来源：/api/v3/execution?market={market}、/api/v3/oms/orders?market={market}、/api/v3/metrics（{metricsEnv.toolTotal === undefined ? "—" : metricsEnv.toolTotal} 个工具面工具，工作台{metricsEnv.workbenchUp ? "在线" : "不可达"}）、
-        /api/v3/audit 与 /api/wb/plan、/api/wb/confirmation 实时接口 · 当前市场：{marketLabel(market)} · 持仓 as_of {fmt.stamp(positions && positions.as_of)} · 唯一受约束执行入口（plan-execute + 人工二次确认）。页面不含占位数字。
-        {" "}<Link href="/v3/execution.html">对照设计稿原样版</Link>
-      </Text>
       <PlanModal open={modalOpen} onClose={() => setModalOpen(false)} planEnv={plan.value} planErr={planErr}
         mode={mode} wb={wb} reloadGate={reloadGate} />
     </Space>

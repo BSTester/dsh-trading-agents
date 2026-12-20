@@ -1322,11 +1322,6 @@ export default function 风险监控Page() {
       <Block title="无数据源项">
         <NoSourceCard />
       </Block>
-      <Text type="secondary" style={{ fontSize: 12 }}>
-        数据来源：/api/v3/risk/analytics（VaR/CVaR/Beta/Alpha/IR + Kupiec + 净值曲线）· /api/v3/risk（事前阈值配置）· /api/v3/risk/industry（行业暴露与板块映射）· /api/v3/oms/orders（台账订单与风控分级）·
-        /api/v3/execution（持仓口径）· /api/v3/audit（事中事件流）· /api/v3/events?ticker={eventsTicker}（公开披露事件）。页面不含占位数字。
-        {" "}<Link href="/v3/risk.html">对照设计稿原样版</Link>
-      </Text>
     </Space>
   );
 }

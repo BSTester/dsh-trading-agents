@@ -220,7 +220,7 @@ function NoSource({ what, why, type = "warning" }) {
  *   global=false → 「当前市场 {label} {market}」（自动流水线策略行按市场分别配置）
  */
 function ScopeTag({ market, label, global = false, text }) {
-  const scope = text || (global ? "全局口径，不按市场拆分" : `当前市场 ${label} ${market}`);
+  const scope = text || (global ? "全局" : `${label} ${market}`);
   return (
     <Tag color={global ? "default" : "blue"} style={{ marginInlineEnd: 0 }}>
       {scope}
@@ -668,96 +668,63 @@ export default function SettingsPage() {
 
   return (
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
-      {/* 页头市场接入点：本页哪些跟随市场、哪些是全局口径 */}
-      <ProCard bordered bodyStyle={{ padding: "10px 16px" }}>
-        <Space size={10} wrap>
-          <ScopeTag market={market} label={label} />
-          <Text type="secondary" style={{ fontSize: 11 }}>
-            {`本页市场接入点：仅「自动流水线」的策略行按市场分别配置（默认新增行 market=SH，可逐行改为 HK / US）；
-            交易模式与台账统计、富途 / 统一授权中心 / 环境变量 / 数据源与降级链 / 审计均为全局口径（不按市场拆分），切换市场不重取这些数据。`}
-          </Text>
-        </Space>
-      </ProCard>
-
       {s.mode_note ? (
         <Alert type="info" showIcon message={String(s.mode_note)} />
       ) : null}
 
-      {/* 1. 交易模式卡（全局口径：单一模式 + 单一台账） */}
+      {/* 1. 交易模式 */}
       <ProCard
         title="交易模式"
         bordered
         extra={
           <Space size={8} wrap>
             <Tag color={mode === "live" ? "error" : mode === "sim" ? "success" : "default"}>
-              {`当前生效：${modeLabel(mode)}`}
+              {modeLabel(mode)}
             </Tag>
             <ScopeTag market={market} label={label} global />
-            <Text type="secondary" style={{ fontSize: 12 }}>数据来源 /api/v3/settings · /api/v3/overview · /api/v3/oms/orders</Text>
           </Space>
         }
       >
-        <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-          {`口径：交易模式、台账权益与 OMS 台账统计为全局口径（不按市场拆分）——台账是单一账本，模式是全平台一个开关；
-          按市场查看持仓 / 订单明细见「执行与审批」页（/api/v3/oms/orders?market=${market}），授权凭据本身不分市场。`}
-        </Text>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
           <div>
             <Space size={8}><Tag color={mode === "sim" ? "success" : "default"}>{mode === "sim" ? "当前生效" : "未生效"}</Tag><Text strong>模拟盘 SIM</Text></Space>
-            <Paragraph type="secondary" style={{ fontSize: 12, marginTop: 8, marginBottom: 0 }}>
-              订单只进入本地模拟账本，不触达券商；行情、信号与 Agent Loop 全链路真实演练。
+            <Paragraph type="secondary" style={{ fontSize: 12, marginTop: 6, marginBottom: 0 }}>
+              订单进入本地模拟账本，不触达券商。
             </Paragraph>
           </div>
           <div>
             <Space size={8}><Tag color={mode === "live" ? "success" : "default"}>{mode === "live" ? "当前生效" : "未启用"}</Tag><Text strong>实盘 LIVE</Text></Space>
-            <Paragraph type="secondary" style={{ fontSize: 12, marginTop: 8, marginBottom: 0 }}>
-              订单将经富途 OpenAPI 真实报出；启用前需通过前置校验，且只能由人在工作台 Web 输入口令完成。
+            <Paragraph type="secondary" style={{ fontSize: 12, marginTop: 6, marginBottom: 0 }}>
+              订单经富途 OpenAPI 真实报出，需口令与二次确认。
             </Paragraph>
           </div>
         </div>
 
         <Space size={32} wrap style={{ marginTop: 14 }}>
-          <Statistic title="当前权益（本地模拟台账）" value={fmt.dash(overview.value?.equity?.current)} valueStyle={{ fontSize: 18 }} />
-          <Statistic title="OMS 台账待人工" value={fmt.dash(stages.manual)} suffix="笔" valueStyle={{ fontSize: 18 }} />
+          <Statistic title="当前权益" value={fmt.dash(overview.value?.equity?.current)} valueStyle={{ fontSize: 18 }} />
+          <Statistic title="OMS 待人工" value={fmt.dash(stages.manual)} suffix="笔" valueStyle={{ fontSize: 18 }} />
           <Statistic title="台账 NAV" value={fmt.dash(Number.isFinite(nav) ? nav : undefined)} valueStyle={{ fontSize: 18 }} />
         </Space>
 
         <Descriptions
           size="small"
-          column={1}
+          column={3}
           style={{ marginTop: 12 }}
           items={[
             {
               key: "futu",
-              label: "前置校验 · 富途交易授权",
-              children: (
-                <Space size={6}>
-                  <Tag color={futuReady ? "success" : "warning"}>{futuReady ? "通过" : "未通过"}</Tag>
-                  <Text type="secondary" style={{ fontSize: 12 }}>{`futu.channel=${fmt.dash(futu.channel)}（/api/v3/settings）`}</Text>
-                </Space>
-              ),
+              label: "富途授权",
+              children: <Tag color={futuReady ? "success" : "warning"}>{futuReady ? `就绪 (${fmt.dash(futu.channel)})` : "未通过"}</Tag>,
             },
             {
               key: "risk",
-              label: "前置校验 · 单笔 / 行业风控",
-              children: (
-                <Space size={6}>
-                  <Tag color={riskReady ? "success" : "warning"}>{riskReady ? "通过" : "未知"}</Tag>
-                  <Text type="secondary" style={{ fontSize: 12 }}>{`风控分级：nav=${fmt.dash(Number.isFinite(nav) ? nav : undefined)} · 台账订单 ${fmt.dash(stages.manual)} 笔待人工`}</Text>
-                </Space>
-              ),
+              label: "风控校验",
+              children: <Tag color={riskReady ? "success" : "warning"}>{riskReady ? "通过" : "未知"}</Tag>,
             },
             {
               key: "pw",
-              label: "前置校验 · 口令",
-              children: (
-                <Space size={6}>
-                  <Tag color={pwOk ? "success" : "warning"}>{pwOk ? "已通过客户端校验" : "未通过"}</Tag>
-                  <Text type="secondary" style={{ fontSize: 12 }}>
-                    {`逐字口令「${LIVE_CONFIRMATION}」由本页先校验、服务端 switch_mode 独立复核；口令不符时本页不发请求`}
-                  </Text>
-                </Space>
-              ),
+              label: "实盘口令",
+              children: <Tag color={pwOk ? "success" : "warning"}>{pwOk ? "已校验" : `需输入「${LIVE_CONFIRMATION}」`}</Tag>,
             },
           ]}
         />
@@ -774,8 +741,8 @@ export default function SettingsPage() {
             />
             <Input.Password
               size="small"
-              style={{ width: 240 }}
-              placeholder={`口令：${LIVE_CONFIRMATION}（仅 sim→live 需要）`}
+              style={{ width: 220 }}
+              placeholder={`输入「${LIVE_CONFIRMATION}」（仅切实盘需要）`}
               value={password}
               autoComplete="new-password"
               onChange={(event) => setPassword(event.target.value)}
@@ -787,18 +754,14 @@ export default function SettingsPage() {
               loading={switching}
               onClick={requestSwitch}
             >
-              {effectiveTarget === "live" ? "确认切换到实盘" : "确认切回模拟盘"}
+              {effectiveTarget === "live" ? "切换到实盘" : "切回模拟盘"}
             </Button>
             <Msg message={modeMsg} />
           </Space>
-          <Paragraph type="secondary" style={{ fontSize: 12, marginTop: 8, marginBottom: 0 }}>
-            切换模式 ≠ 授权下单：下单 / 执行只经「执行与审批」页的受约束入口；sim→live 需逐字口令「{LIVE_CONFIRMATION}」+
-            二次确认，LIVE→SIM 无需口令；任何切换都写入审计日志（口令只用于本页前置校验，不落 localStorage）。
-          </Paragraph>
         </div>
       </ProCard>
 
-      {/* 2. 模式切换审计（全局审计链） */}
+      {/* 2. 模式切换审计 */}
       <ProCard
         title="模式切换审计"
         bordered
@@ -806,90 +769,72 @@ export default function SettingsPage() {
           <Space size={8} wrap>
             <ScopeTag market={market} label={label} global />
             <Text type="secondary" style={{ fontSize: 12 }}>
-              {auditEntries.length > 0 ? `真实审计链 · 最近 ${auditEntries.length} 条` : "真实审计链 · 当前窗口无记录"}
+              {auditEntries.length > 0 ? `最近 ${auditEntries.length} 条` : "无记录"}
             </Text>
-            <Button size="small" disabled={auditEntries.length === 0} onClick={exportAudit}>导出审计日志</Button>
+            <Button size="small" disabled={auditEntries.length === 0} onClick={exportAudit}>导出 CSV</Button>
           </Space>
         }
       >
-        <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-          口径：审计链记录全局动作（模式切换等），为全局口径（不按市场拆分）；本卡不按市场重取。
-        </Text>
         {audit.error ? (
           <NoSource what="审计链" why={`/api/v3/audit 取数失败：${audit.error}`} type="error" />
         ) : auditEntries.length === 0 ? (
           <Empty image={EMPTY_FRAME} description={noSourceText("审计链", "audit 工具返回 0 条记录")} />
         ) : (
-          <>
-            <Table
-              size="small"
-              rowKey={(record, index) => String(record.id ?? index)}
-              dataSource={auditEntries}
-              pagination={false}
-              locale={emptyTable("审计链", "audit 工具返回 0 条记录")}
-              columns={[
-                { title: "时间", width: 170, render: (_, entry) => fmt.stamp(entry.at) },
-                { title: "来源", width: 170, render: (_, entry) => fmt.dash(entry.source_label ?? entry.source) },
-                { title: "类型", width: 100, render: (_, entry) => <Tag>{fmt.dash(entry.kind)}</Tag> },
-                { title: "标的", width: 110, render: (_, entry) => fmt.dash(entry.ticker) },
-                { title: "操作人 / 来源 IP", render: () => <Text type="secondary" style={{ fontSize: 12 }}>无数据源（审计链不记录操作人与来源 IP）</Text> },
-                { title: "详情摘要", render: (_, entry) => <Text style={{ fontSize: 12 }} title={String(entry.detail ?? "")}>{String(entry.detail ?? "—").slice(0, 60)}</Text> },
-              ]}
-            />
-            <Paragraph type="secondary" style={{ fontSize: 11.5, marginTop: 8, marginBottom: 0 }}>
-              {`来源：/api/v3/audit · window=120 由前端传入 · 信号 ${fmt.dash(auditStats.signals)} · 订单事实 ${fmt.dash(auditStats.orders)} · 成交 ${fmt.dash(auditStats.fills)}（链接 ${fmt.dash(auditStats.linked)} / 未链接 ${fmt.dash(auditStats.unlinked)}）`}
-            </Paragraph>
-          </>
+          <Table
+            size="small"
+            rowKey={(record, index) => String(record.id ?? index)}
+            dataSource={auditEntries}
+            pagination={false}
+            locale={emptyTable("审计链", "audit 工具返回 0 条记录")}
+            columns={[
+              { title: "时间", width: 170, render: (_, entry) => fmt.stamp(entry.at) },
+              { title: "来源", width: 170, render: (_, entry) => fmt.dash(entry.source_label ?? entry.source) },
+              { title: "类型", width: 100, render: (_, entry) => <Tag>{fmt.dash(entry.kind)}</Tag> },
+              { title: "标的", width: 110, render: (_, entry) => fmt.dash(entry.ticker) },
+              { title: "操作人", width: 110, render: () => <Text type="secondary">—</Text> },
+              { title: "详情", render: (_, entry) => <Text style={{ fontSize: 12 }} title={String(entry.detail ?? "")}>{String(entry.detail ?? "—").slice(0, 60)}</Text> },
+            ]}
+          />
         )}
       </ProCard>
 
-      {/* 3. 富途 OpenAPI / OpenD 授权（凭据与通道全局共用；本页无按市场拆分的账户/持仓字段） */}
+      {/* 3. 富途 OpenAPI / OpenD 授权 */}
       <ProCard
         title="富途 OpenAPI / OpenD 授权"
         bordered
         extra={
           <Space size={8} wrap>
             <Tag color={futuReady ? "success" : "warning"}>
-              {`OpenAPI 凭据${futuReady ? "就绪" : "不可用"} · 连接态由 OpenD 会话决定`}
+              {futuReady ? "凭据就绪" : "未配置"}
             </Tag>
             <ScopeTag market={market} label={label} global />
-            <Text type="secondary" style={{ fontSize: 12 }}>行情与交易通道的唯一实盘入口</Text>
           </Space>
         }
       >
-        <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-          {`口径：凭据（AppKey / 私钥 / OAuth token）与 OpenD 通道全局共用，不按市场拆分；本页不展示按市场拆分的富途账户与持仓
-          （/api/v3/settings 未返回该字段），按市场查看持仓 / 订单请见「执行与审批」页（market=${market}）。`}
-        </Text>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 12 }}>
           <Descriptions
             size="small"
             column={1}
-            title="OpenD 连接配置"
+            title="OpenD 连接"
             items={[
               {
                 key: "endpoint",
                 label: "Host / Port",
                 children: envByKey.FUTU_OPEND_HOST?.injected || envByKey.FUTU_OPEND_PORT?.injected
-                  ? `${envByKey.FUTU_OPEND_HOST?.injected ? "FUTU_OPEND_HOST 已注入" : "FUTU_OPEND_HOST 默认"} : ${envByKey.FUTU_OPEND_PORT?.injected ? "FUTU_OPEND_PORT 已注入" : "FUTU_OPEND_PORT 默认"}`
-                  : "默认 127.0.0.1 : 11111",
+                  ? `${envByKey.FUTU_OPEND_HOST?.injected ? "已注入" : "默认"} : ${envByKey.FUTU_OPEND_PORT?.injected ? "已注入" : "默认"}`
+                  : "127.0.0.1 : 11111",
               },
               {
                 key: "conn",
-                label: "连接状态 / 心跳",
-                children: <Text type="secondary">无数据源（本服务不维护 OpenD 会话：连接与心跳由 OpenD 客户端自身暴露）</Text>,
-              },
-              {
-                key: "account",
-                label: "登录账号 / 更新",
-                children: <Text type="secondary">无数据源（工具面不返回账号，凭据文件只回键名不回值）</Text>,
+                label: "连接状态",
+                children: <Text type="secondary">无数据源</Text>,
               },
               {
                 key: "store",
-                label: "存储方式",
+                label: "凭据文件",
                 children: (
                   <Text style={{ fontSize: 12 }}>
-                    {`凭据文件 ~/futu-openapi.json（只回键名）· mode=${fmt.dash(futu.openapi?.mode)} · 键名 ${fmt.dash((futu.openapi?.config_keys ?? []).join(" / "))} · 最近轮换时间无数据源`}
+                    {`~/futu-openapi.json · mode=${fmt.dash(futu.openapi?.mode)}`}
                   </Text>
                 ),
               },
@@ -915,17 +860,7 @@ export default function SettingsPage() {
               {
                 key: "expiry",
                 label: "有效期至",
-                children: `${fmt.stamp(bearer.expiry)}（来自 mcp_bearer.expiry）`,
-              },
-              {
-                key: "renew",
-                label: "自动续期",
-                children: <Text type="secondary">无数据源（工具面不返回自动续期开关与最近续期时间）</Text>,
-              },
-              {
-                key: "scope",
-                label: "授权作用域",
-                children: <Text type="secondary">无数据源（作用域来自富途侧授权，工具面不返回，只读展示）</Text>,
+                children: fmt.stamp(bearer.expiry),
               },
               {
                 key: "channel",
@@ -944,10 +879,10 @@ export default function SettingsPage() {
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12, marginTop: 10 }}>
             <div>
-              <Text style={{ fontSize: 12 }}>AppKey ID（必填）</Text>
+              <Text style={{ fontSize: 12 }}>AppKey ID</Text>
               <Input.Password
                 value={appKey}
-                placeholder="AppKey ID（保存后不回显）"
+                placeholder="输入 AppKey ID"
                 autoComplete="new-password"
                 onChange={(event) => setAppKey(event.target.value)}
               />
@@ -962,7 +897,7 @@ export default function SettingsPage() {
               />
             </div>
             <div>
-              <Text style={{ fontSize: 12 }}>通道（写 trading-platform.json 的 futu_channel）</Text>
+              <Text style={{ fontSize: 12 }}>通道</Text>
               <Select
                 style={{ width: "100%" }}
                 value={channel}
@@ -971,7 +906,7 @@ export default function SettingsPage() {
               />
             </div>
             <div>
-              <Text style={{ fontSize: 12 }}>私钥文件路径（二选一：已在位）</Text>
+              <Text style={{ fontSize: 12 }}>私钥文件路径（可选）</Text>
               <Input
                 value={keyPath}
                 placeholder="如 ~/.dsh/futu-openapi-key.pem"
@@ -980,68 +915,47 @@ export default function SettingsPage() {
               />
             </div>
             <div style={{ gridColumn: "1 / -1" }}>
-              <Text style={{ fontSize: 12 }}>私钥 PEM（二选一：粘贴原文）</Text>
+              <Text style={{ fontSize: 12 }}>私钥 PEM（与文件路径二选一）</Text>
               <Input.TextArea
-                rows={4}
+                rows={3}
                 value={pem}
                 spellCheck={false}
-                placeholder="私钥 PEM 原文（服务端落盘 0600；保存成功后本框立即清空、不回显）"
+                placeholder="粘贴私钥 PEM 原文"
                 onChange={(event) => setPem(event.target.value)}
               />
-              <Text type="secondary" style={{ fontSize: 11 }}>私钥原文只进不出：页面与接口都不回显，也不写 localStorage。</Text>
             </div>
           </div>
 
           <Space size={8} wrap style={{ marginTop: 10 }}>
             <Button type="primary" size="small" loading={futuBusy === "save"} onClick={saveFutu}>保存凭据</Button>
             <Button size="small" loading={futuBusy === "test"} onClick={testFutu}>测试连接</Button>
-            <Text type="secondary" style={{ fontSize: 11.5 }}>
-              保存：先本地校验再发请求，服务端校验通过才落盘；测试：用已保存凭据发一次真实 trading-days 请求。
-            </Text>
           </Space>
 
           <div style={{ marginTop: 12 }}>
             <Space size={10} wrap align="center">
               <Text style={{ fontSize: 12 }}>Client ID（可选）</Text>
               <Input
-                style={{ width: 320 }}
+                style={{ width: 260 }}
                 value={clientId}
-                placeholder="留空 = 自动注册 public client（PKCE required）"
+                placeholder="留空自动注册"
                 autoComplete="off"
                 onChange={(event) => setClientId(event.target.value)}
               />
               <Button size="small" loading={oauth.phase === "starting"} onClick={startOAuth}>开始 OAuth 授权</Button>
               <Button size="small" danger onClick={cancelOAuth}>取消授权</Button>
+              <Tag color={oauthBadge.color}>{oauthBadge.text}</Tag>
             </Space>
-            <Paragraph type="secondary" style={{ fontSize: 11.5, marginTop: 6, marginBottom: 0 }}>
-              流程：注册 client（如需）→ 服务端在本机起 127.0.0.1 回调监听 → 在浏览器完成富途授权 → 服务端校验 state 后换取
-              token 并落盘（0600）。本页不接触任何 token。
-            </Paragraph>
-            <Space direction="vertical" size={6} style={{ width: "100%", marginTop: 8 }}>
-              <Space size={8} wrap>
-                <Tag color={oauthBadge.color}>{oauthBadge.text}</Tag>
-                <Text type="secondary" style={{ fontSize: 11.5 }}>
-                  {`轮询：每 2 秒 POST /api/wb/openapi_oauth {action:'status'}（done/error 即停；无 pending 也停）· 状态 ${fmt.dash(oauthValue.pending === undefined ? undefined : String(oauthValue.pending))} · done=${fmt.dash(oauthValue.done === undefined ? undefined : String(oauthValue.done))}`}
-                </Text>
+            {oauthValue.auth_url ? (
+              <Space size={8} wrap style={{ marginTop: 8 }}>
+                <Link href={oauthValue.auth_url} target="_blank" rel="noreferrer">打开富途授权页</Link>
+                <Text copyable={{ text: oauthValue.auth_url }} style={{ fontSize: 11 }} />
               </Space>
-              {oauthValue.auth_url ? (
-                <Space size={8} wrap>
-                  <Text style={{ fontSize: 12 }}>授权 URL（PKCE + S256）</Text>
-                  <Link href={oauthValue.auth_url} target="_blank" rel="noreferrer">打开富途授权页</Link>
-                  <Text copyable={{ text: oauthValue.auth_url }} style={{ fontSize: 11 }} />
-                </Space>
-              ) : null}
-              {oauthValue.auth_url ? (
-                <Text type="secondary" style={{ fontSize: 11.5, wordBreak: "break-all" }}>
-                  {`scope：${fmt.dash(oauthValue.scope)} · 回调地址：http://localhost:${fmt.dash(oauthValue.callback_port)}/callback · 授权链接约 10 分钟内有效`}
-                </Text>
-              ) : null}
-              {oauth.error ? (
-                <Text style={{ color: "#f8514d", fontSize: 12 }}>
-                  {`错误：${oauth.error}（令牌类字段一律不显示，凭据只由服务端落盘）`}
-                </Text>
-              ) : null}
-            </Space>
+            ) : null}
+            {oauth.error ? (
+              <Text style={{ color: "#f8514d", fontSize: 12, display: "block", marginTop: 6 }}>
+                {oauth.error}
+              </Text>
+            ) : null}
           </div>
 
           <div style={{ marginTop: 10 }}>
@@ -1060,22 +974,17 @@ export default function SettingsPage() {
         </div>
       </ProCard>
 
-      {/* 4. 统一授权中心（全局口径：凭据按账号 / 环境注入，与市场无关） */}
+      {/* 4. 统一授权中心 */}
       <ProCard
         title="统一授权中心"
         bordered
         extra={
           <Space size={8} wrap>
             <ScopeTag market={market} label={label} global />
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              {`真实凭据状态 · ${credKeys.length} 项（/api/v3/credentials）· 只显示是否注入与掩码尾号`}
-            </Text>
+            <Text type="secondary" style={{ fontSize: 12 }}>{`${credKeys.length} 项`}</Text>
           </Space>
         }
       >
-        <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-          口径：统一授权中心（本地凭据表）为全局口径（不按市场拆分）——凭据按账号 / 环境注入，同一份凭据服务全部市场；除富途授权外，平台数据源均采用免密钥公开端点。
-        </Text>
         {credentials.error ? (
           <NoSource what="凭据状态" why={`/api/v3/credentials 取数失败：${credentials.error}`} type="error" />
         ) : credKeys.length === 0 ? (
@@ -1090,66 +999,51 @@ export default function SettingsPage() {
             columns={[
               { title: "凭据", render: (_, item) => <Space size={6}><Text>{item.label}</Text><Text type="secondary" style={{ fontSize: 11 }}>{fmt.dash(item.usage)}</Text></Space> },
               { title: "环境变量", width: 170, render: (_, item) => <Text code>{fmt.dash(item.env)}</Text> },
-              { title: "是否已配置", width: 110, render: (_, item) => <Tag color={item.present ? "success" : "warning"}>{item.present ? "已配置" : "未配置"}</Tag> },
+              { title: "状态", width: 100, render: (_, item) => <Tag color={item.present ? "success" : "warning"}>{item.present ? "已配置" : "未配置"}</Tag> },
               { title: "来源", width: 190, render: (_, item) => fmt.dash(item.source) },
               { title: "更新时间", width: 170, render: (_, item) => (item.updated_at ? fmt.stamp(item.updated_at) : "—") },
-              { title: "掩码尾号", width: 110, render: (_, item) => fmt.dash(item.hint) },
+              { title: "尾号", width: 110, render: (_, item) => fmt.dash(item.hint) },
             ]}
           />
         )}
         <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
           <Text type="secondary" style={{ fontSize: 12 }}>{`${firstKey?.label ?? "凭据"}：`}</Text>
           <Input.Password
-            style={{ minWidth: 300 }}
+            style={{ minWidth: 280 }}
             value={tokenValue}
             autoComplete="new-password"
-            placeholder="粘贴 token（保存后不再回显）"
+            placeholder="粘贴 token"
             onChange={(event) => setTokenValue(event.target.value)}
           />
           <Button size="small" loading={credBusy === "save"} onClick={() => credentialAction("save")}>保存</Button>
           <Button size="small" loading={credBusy === "test"} onClick={() => credentialAction("test")}>测试连通性</Button>
           {firstKey?.present ? (
-            <Button size="small" danger loading={credBusy === "clear"} onClick={() => setClearOpen(true)}>清除页面配置</Button>
+            <Button size="small" danger loading={credBusy === "clear"} onClick={() => setClearOpen(true)}>清除配置</Button>
           ) : null}
           <Msg message={credMsg} />
         </div>
-        <Paragraph type="secondary" style={{ fontSize: 11.5, marginTop: 8, marginBottom: 0 }}>
-          本页只显示「是否配置 / 来源 / 更新时间 / 掩码尾号」，任何位置都不显示密钥值；
-          写入经 POST /api/v3/credentials（save / test / clear），保存后输入框立即清空。
-          其余凭据（富途 OpenAPI、DeepSeek BYOK、MCP 凭据）不由该接口托管：富途授权见上方区块，环境变量注入状态见下表。
-        </Paragraph>
       </ProCard>
 
-      {/* 4.5 数据源与降级链（只读 GET /api/v3/sources/status）
-          有意不加 loading：该端点要对 8 条链各做一次真实只读探测（实测 20–60s），
-          卡片结构（统计位 / 表头 / 口径说明）必须立刻可见，探测中显式写明「探测中」。 */}
+      {/* 4.5 数据源与降级链 */}
       <ProCard
         title="数据源与降级链"
         bordered
         extra={
           <Space size={8} wrap>
             <ScopeTag market={market} label={label} global />
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              {chainPayload ? `真实链状态 · ${chainRows.length} 条 · as_of ${fmt.stamp(chainPayload.as_of)}` : "GET /api/v3/sources/status · 只读"}
-            </Text>
             <Button size="small" loading={sourcesStatus.loading} onClick={() => sourcesStatus.refresh()}>刷新</Button>
           </Space>
         }
       >
-        <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-          口径：降级链为全局链路（不按市场拆分）——主源 / 降级源对各市场共用，本卡不按市场重取。
-        </Text>
         {chainRows.length > 0 ? (
           <Space size={32} wrap style={{ marginBottom: 12 }}>
-            <Statistic title="可用链 / 总链数" value={`${chainAvailable} / ${chainRows.length}`} valueStyle={{ fontSize: 18 }} />
-            <Statistic title="其中有降级源的链" value={chainWithFallback} suffix={`/ ${chainRows.length}`} valueStyle={{ fontSize: 18 }} />
-            <Statistic title="最近检查时间" value={fmt.stamp(chainPayload.checked_at ?? chainPayload.as_of)} valueStyle={{ fontSize: 18 }} />
+            <Statistic title="可用 / 总链数" value={`${chainAvailable} / ${chainRows.length}`} valueStyle={{ fontSize: 18 }} />
+            <Statistic title="含降级源" value={chainWithFallback} suffix={`/ ${chainRows.length}`} valueStyle={{ fontSize: 18 }} />
+            <Statistic title="最近检查" value={fmt.stamp(chainPayload.checked_at ?? chainPayload.as_of)} valueStyle={{ fontSize: 18 }} />
           </Space>
         ) : sourcesStatus.loading ? (
           <div style={{ marginBottom: 12 }}>
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              正在探测各链（每链按主源 → 降级源各做一次真实只读 GET，实测约 20–60 秒；本卡不发任何写请求）…
-            </Text>
+            <Text type="secondary" style={{ fontSize: 12 }}>正在探测数据源链路…</Text>
           </div>
         ) : (
           <div style={{ marginBottom: 12 }}>
@@ -1161,11 +1055,8 @@ export default function SettingsPage() {
           rowKey={(row, index) => String(row?.key ?? index)}
           dataSource={chainRows}
           pagination={false}
-          locale={emptyTable(
-            "数据源降级链",
-            sourcesStatus.loading ? "探测中（每链一次真实只读 GET，实测约 20–60 秒）" : chainReason,
-          )}
-          scroll={{ x: 1400 }}
+          locale={emptyTable("数据源降级链", sourcesStatus.loading ? "探测中…" : chainReason)}
+          scroll={{ x: 1200 }}
           columns={[
             {
               title: "数据源",
@@ -1179,31 +1070,31 @@ export default function SettingsPage() {
             },
             {
               title: "主源",
-              width: 250,
+              width: 220,
               render: (_, row) => <Text code style={{ fontSize: 11 }}>{fmt.dash(row.primary)}</Text>,
             },
             {
               title: "降级源",
-              width: 250,
+              width: 220,
               render: (_, row) =>
                 typeof row.fallback === "string" && row.fallback.trim() !== "" ? (
                   <Text code style={{ fontSize: 11 }}>{row.fallback}</Text>
                 ) : (
-                  <Text type="secondary" style={{ fontSize: 11 }}>无降级源（该链无开源替代）</Text>
+                  <Text type="secondary" style={{ fontSize: 11 }}>无</Text>
                 ),
             },
             {
-              title: "当前可用",
-              width: 110,
+              title: "可用",
+              width: 90,
               render: (_, row) => (
                 <Tag color={row.available === true ? "success" : row.available === false ? "error" : "default"}>
-                  {row.available === true ? "可用" : row.available === false ? "不可用" : "未返回"}
+                  {row.available === true ? "可用" : row.available === false ? "不可用" : "—"}
                 </Tag>
               ),
             },
             {
-              title: "最近来源（last_source · 最近实际命中）",
-              width: 280,
+              title: "最近命中",
+              width: 240,
               render: (_, row) => (
                 <Space size={6}>
                   {row.last_source ? (
@@ -1212,14 +1103,14 @@ export default function SettingsPage() {
                     <Text type="secondary">—</Text>
                   )}
                   <Tag color={row.last_ok === true ? "success" : row.last_ok === false ? "error" : "default"}>
-                    {row.last_ok === true ? "成功" : row.last_ok === false ? "失败" : "未返回"}
+                    {row.last_ok === true ? "成功" : row.last_ok === false ? "失败" : "—"}
                   </Tag>
                 </Space>
               ),
             },
             {
               title: "检查时间",
-              width: 170,
+              width: 165,
               render: (_, row) => <span className="num">{row.checked_at ? fmt.stamp(row.checked_at) : "—"}</span>,
             },
             {
@@ -1235,22 +1126,16 @@ export default function SettingsPage() {
             },
           ]}
         />
-        <Paragraph type="secondary" style={{ fontSize: 11.5, marginTop: 8, marginBottom: 0 }}>
-          {`降级口径：优先富途（主源）；富途不可用时按该链的 fallback 降级到开源源（AKShare 等），每条数据都带 source 标注，可在行情 / 研究页核对。
-            两个源都失败时如实返回错误原文，不返回占位数据。成交质量类没有开源替代，降级源列为空时即为「无降级源」。
-            本卡只读展示，页面不提供任何降级开关；来源 GET /api/v3/sources/status。`}
-          {chainPayload && chainPayload.note ? ` 服务端说明：${String(chainPayload.note)}` : ""}
-        </Paragraph>
       </ProCard>
 
-      {/* 5. 环境变量与密钥来源（全局口径） */}
+      {/* 5. 环境变量 */}
       <ProCard
         title="环境变量与密钥来源"
         bordered
         extra={
           <Space size={8} wrap>
             <ScopeTag market={market} label={label} global />
-            <Tag color={injectedMissing > 0 ? "warning" : "success"}>{`${injectedMissing} 项未注入 / 共 ${envRows.length} 项`}</Tag>
+            <Tag color={injectedMissing > 0 ? "warning" : "success"}>{`${injectedMissing} 未注入 / ${envRows.length}`}</Tag>
           </Space>
         }
       >
@@ -1265,76 +1150,62 @@ export default function SettingsPage() {
             locale={emptyTable("环境变量清单", "/api/v3/settings 未返回 env")}
             columns={[
               { title: "变量名", width: 220, render: (_, item) => <Text code>{item.key}</Text> },
-              { title: "用途", render: (_, item) => PURPOSES[item.key] ?? "（工具面未提供用途说明）" },
-              { title: "是否已注入", width: 120, render: (_, item) => <Tag color={item.injected ? "default" : "warning"}>{item.injected ? "已注入" : "未注入"}</Tag> },
+              { title: "用途", render: (_, item) => PURPOSES[item.key] ?? "—" },
+              { title: "状态", width: 110, render: (_, item) => <Tag color={item.injected ? "default" : "warning"}>{item.injected ? "已注入" : "未注入"}</Tag> },
               { title: "来源", width: 190, render: (_, item) => fmt.dash(item.source) },
             ]}
           />
         )}
-        <Paragraph type="secondary" style={{ fontSize: 11.5, marginTop: 8, marginBottom: 0 }}>
-          「未注入」指该变量尚未进入 Harness 运行时环境；本表只显示注入状态与来源，不显示任何变量值。
-          数据渠道政策：除富途（授权使用）外全部为免密钥公开端点；需要 token 的渠道（如 Tushare Pro）已移除，
-           能力由免密源替代（财务=东财/新浪、宏观·北向=AKShare）。本表为全局口径（不按市场拆分）。
-        </Paragraph>
       </ProCard>
 
-      {/* 6. 授权与审计策略（全局：风控阈值对所有市场统一） */}
+      {/* 6. 授权与审计策略 */}
       <ProCard
         title="授权与审计策略"
         bordered
-        extra={
-          <Space size={8} wrap>
-            <ScopeTag market={market} label={label} global />
-            <Text type="secondary" style={{ fontSize: 12 }}>只读展示 · 由风控引擎统一下发（本页不提供写入）</Text>
-          </Space>
-        }
+        extra={<ScopeTag market={market} label={label} global />}
       >
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
           <Alert
             type="info"
             showIcon
-            message="自动执行 · 阈值内"
-            description={`单笔 ≤ 2% · 行业 ≤ 20% · 回撤 ≤ 15%（默认阈值 · 后端 v3_ops.LIMITS 内置常量；本页未从接口读取——实测 /api/v3/oms/orders 不返回单笔/回撤阈值字段，行业上限的真实字段在 /api/v3/risk/industry.limitPct）· 当前模式 ${String(mode || "—").toUpperCase()}`}
+            message="阈值内"
+            description="单笔 ≤ 2% · 行业 ≤ 20% · 回撤 ≤ 15%（内置常量）"
           />
           <Alert
             type="warning"
             showIcon
-            message="人工确认 · 超阈值"
-            description="进入审批队列（待审批笔数见「执行与审批」页）；LIVE 下所有执行均需人工审批与口令"
+            message="超阈值"
+            description="进入人工审批队列"
           />
           <Alert
             type="error"
             showIcon
-            message="强制阻断 · 红线"
-            description="触发红线规则立即拒绝并推送告警，记录完整审计链（权威来源 /api/v3/audit）"
+            message="触发红线"
+            description="阻断执行并记录审计链"
           />
         </div>
         <Descriptions
           size="small"
-          column={2}
+          column={3}
           style={{ marginTop: 12 }}
           items={[
-            { key: "downgrade", label: "只读降级策略", children: "凭据过期或上游不可用时自动降级为只读（禁止下单），不影响其余能力" },
-            { key: "level", label: "审计日志级别", children: <Tag color="blue">审计链完整（/api/v3/audit）</Tag> },
-            { key: "retention", label: "审计保留期", children: <Text type="secondary">无数据源（工具面不返回保留期策略）</Text> },
-            { key: "rotate", label: "审批口令轮换时间", children: <Text type="secondary">无数据源（轮换由工作台 Web 的口令闸门负责，时间不在工具面）</Text> },
-            { key: "dual", label: "双人复核", children: <Text type="secondary">未启用（本仓库 platform/server 与 scripts 全域无「双人复核」实现，接口与配置里也没有对应字段；此处此前宣称 LIVE 大额订单需先过双人复核，属于不存在的能力，已撤下该文案）</Text> },
-            { key: "ops", label: "策略开关", children: <Text type="secondary">无数据源（开关由风控引擎下发，工具面无写入通道）</Text> },
+            { key: "downgrade", label: "只读降级", children: "上游异常自动降级只读" },
+            { key: "level", label: "审计级别", children: <Tag color="blue">完整审计链</Tag> },
+            { key: "dual", label: "双人复核", children: <Text type="secondary">未启用</Text> },
           ]}
         />
       </ProCard>
 
-      {/* 7. 自动流水线（策略行带 market，按市场分别配置） */}
+      {/* 7. 自动流水线 */}
       <ProCard
         title="自动流水线"
         bordered
         extra={
           <Space size={8} wrap>
             <Tag color={auto?.error ? "error" : auto?.enabled ? "success" : "default"}>
-              {auto?.error ? "配置非法" : auto?.enabled ? "自动执行已开启" : "自动执行关闭"}
+              {auto?.error ? "配置非法" : auto?.enabled ? "已开启" : "已关闭"}
             </Tag>
-            <ScopeTag market={market} label={label} text={`本页当前市场：${label} ${market}（策略行仍可分别配置各市场）`} />
-            <Text type="secondary" style={{ fontSize: 12 }}>POST /api/wb/auto_pipeline · 人工点击保存 · 校验复用调度侧同一实现</Text>
+            <ScopeTag market={market} label={label} />
           </Space>
         }
       >
@@ -1342,31 +1213,22 @@ export default function SettingsPage() {
           <Text type="secondary">读取中…</Text>
         ) : (
           <Space direction="vertical" size={10} style={{ width: "100%" }}>
-            <Text type="secondary" style={{ fontSize: 11, display: "block" }}>
-              {`口径：自动流水线是全局配置，但每行策略自带 market 字段（SH / HK / US）——本页当前市场为 ${label} ${market}，
-              策略行仍可分别配置各市场，本卡不按当前市场过滤或重写任何策略行。`}
-            </Text>
             <Space size={10} wrap align="center">
               <Switch
                 checked={auto.enabled}
                 onChange={(checked) => patchAuto({ enabled: checked })}
               />
               <Text type="secondary" style={{ fontSize: 12.5 }}>
-                启用自动流水线（仅模拟盘自动执行；实盘计划照常生成，仍需在「执行与审批」页人工确认）
+                启用自动流水线（实盘计划仍需人工确认）
               </Text>
             </Space>
-
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              策略行：市场 + 策略 + 关注池键名。策略取值域由服务端校验（内置策略 id，或研究页「已批准（status=enabled）」的规则 id）——
-              写成别的名字保存会被拒绝并列出合法取值。
-            </Text>
 
             <datalist id="v3AutoStrategyList">
               {BUILTIN_STRATEGIES.map((value) => <option key={value} value={value} />)}
             </datalist>
 
             {auto.strategies.length === 0 ? (
-              <Text type="secondary" style={{ fontSize: 12 }}>未配置策略：开启后流水线只跑数据与对账，不会生成计划。</Text>
+              <Text type="secondary" style={{ fontSize: 12 }}>未配置策略</Text>
             ) : auto.strategies.map((row, index) => (
               <Space key={`row-${index}`} size={8} wrap>
                 <Select
@@ -1376,18 +1238,18 @@ export default function SettingsPage() {
                   onChange={(value) => patchStrategy(index, { market: value })}
                   options={MARKETS.map(([value, labelText]) => ({ value, label: `${value} · ${labelText}` }))}
                 />
-                {row.market === market ? <Tag color="blue" style={{ marginInlineEnd: 0 }}>本页当前市场</Tag> : null}
+                {row.market === market ? <Tag color="blue" style={{ marginInlineEnd: 0 }}>当前市场</Tag> : null}
                 <Input
                   size="small"
-                  style={{ width: 280 }}
+                  style={{ width: 260 }}
                   list="v3AutoStrategyList"
                   value={row.strategy}
-                  placeholder="策略 id（内置策略或已批准的规则 id）"
+                  placeholder="策略 id"
                   onChange={(event) => patchStrategy(index, { strategy: event.target.value })}
                 />
                 <Input
                   size="small"
-                  style={{ width: 180 }}
+                  style={{ width: 160 }}
                   value={row.watchlist}
                   placeholder={POOL_KEY_DEFAULT}
                   onChange={(event) => patchStrategy(index, { watchlist: event.target.value })}
@@ -1416,7 +1278,6 @@ export default function SettingsPage() {
               {MARKETS.map(([marketKey, marketText]) => (
                 <div key={marketKey}>
                   <Text style={{ fontSize: 12 }}>{`执行时刻 · ${marketText}`}</Text>
-                  {marketKey === market ? <Tag color="blue" style={{ marginInlineStart: 6 }}>本页当前市场</Tag> : null}
                   <br />
                   <Input
                     size="small"
@@ -1429,11 +1290,11 @@ export default function SettingsPage() {
                 </div>
               ))}
               <div>
-                <Text style={{ fontSize: 12 }}>{`执行窗口（分钟，1–${EXEC_WINDOW_MAX}）${auto.exec_window_default ? " · 当前为表单默认值 30（配置里未设置）" : ""}`}</Text>
+                <Text style={{ fontSize: 12 }}>{`执行窗口（分钟）${auto.exec_window_default ? " · 默认 30" : ""}`}</Text>
                 <br />
                 <InputNumber
                   size="small"
-                  style={{ width: 140 }}
+                  style={{ width: 130 }}
                   min={1}
                   max={EXEC_WINDOW_MAX}
                   value={auto.exec_window_minutes}
@@ -1455,20 +1316,11 @@ export default function SettingsPage() {
             </Space>
 
             <Space size={8} wrap>
-              <Button type="primary" size="small" loading={autoSaving} onClick={saveAuto}>保存自动流水线</Button>
-              <Text type="secondary" style={{ fontSize: 11.5 }}>
-                保存 = 先本地校验格式（HH:MM 与 1–{EXEC_WINDOW_MAX} 分钟），再由服务端校验取值并原子写；失败则文件零改动。
-              </Text>
+              <Button type="primary" size="small" loading={autoSaving} onClick={saveAuto}>保存配置</Button>
+              <Msg message={autoMsg} />
             </Space>
-            <Msg message={autoMsg} />
           </Space>
         )}
-      </ProCard>
-
-      <ProCard bordered>
-        <Text type="secondary" style={{ fontSize: 11.5 }}>
-          {`数据来源：/api/v3/settings · /api/v3/credentials · /api/v3/metrics · /api/v3/audit · /api/v3/sources/status；工具 ${fmt.dash(metrics.value?.toolTotal)} 个 · 数据截至 ${fmt.stamp(metrics.value?.generated_at)}；凭据未配置 ${unconfigured} 项（密钥值不在任何位置展示）；本页当前市场 ${label} ${market}（仅自动流水线策略行按市场分别配置，其余为全局口径）。`}
-        </Text>
       </ProCard>
 
       <Modal
