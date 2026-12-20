@@ -2488,5 +2488,73 @@ class StrategyExtendedScoreTests(RouteCase):
         self.assertIn("扩展综合 z=", first["basis"])
 
 
+class SinglePositionRobustnessAndAllMarketsTests(RouteCase):
+    """P0-2：单市场仅 1 只持仓时自动以观察池补齐风控与因子矩阵，并支持 market=ALL 全组合风险视角。"""
+
+    def test_risk_analytics_all_markets_aggregates_cross_market_positions(self):
+        closes_a = closes_from([0.003, -0.001] * 45)
+        closes_b = closes_from([-0.001, 0.004] * 45)
+        closes_c = closes_from([0.002, 0.001] * 45)
+        closes_bm = closes_from([0.001, 0.0005] * 45)
+        price_map = {
+            "SH.601318": closes_a,
+            "HK.00700": closes_b,
+            "US.AAPL": closes_c,
+        }
+        run = FakeRun({
+            "positions": {"ok": True, "value": {
+                "source": "paper_trading/local_sqlite",
+                "groups": [
+                    {"market": "SH", "positions": [{"code": "SH.601318", "qty": 100, "mv_base": 5200.0}]},
+                    {"market": "HK", "positions": [{"code": "HK.00700", "qty": 100, "mv_base": 35000.0}]},
+                    {"market": "US", "positions": [{"code": "US.AAPL", "qty": 10, "mv_base": 16000.0}]},
+                ],
+            }},
+            "equity": {"ok": True, "value": {"current": 100000.0}},
+            "series": lambda payload: series_envelope(
+                make_bars(price_map.get(payload["ticker"], closes_bm)),
+                ticker=payload["ticker"],
+            ),
+        })
+        result = v3_analytics.risk_analytics(run, self.home, limit=120, market="ALL")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["market"], "ALL")
+        self.assertIn("全三市场", result["portfolioSource"])
+        self.assertEqual(set(result["analytics"]["tickers"]), {"SH.601318", "HK.00700", "US.AAPL"})
+
+    def test_single_holding_market_supplements_for_risk_and_factors(self):
+        closes = closes_from([0.002, -0.001] * 45)
+        run = FakeRun({
+            "positions": {"ok": True, "value": {
+                "source": "paper_trading/local_sqlite",
+                "groups": [
+                    {"market": "SH", "positions": [{"code": "SH.601318", "qty": 100, "mv_base": 5200.0}]},
+                ],
+            }},
+            "equity": {"ok": True, "value": {"current": 100000.0}},
+            "series": lambda payload: series_envelope(make_bars(closes), ticker=payload["ticker"]),
+            "factors": lambda payload: {
+                "ok": True,
+                "value": {
+                    "rows": [
+                        {"ticker": t, "as_of": "2026-09-18",
+                         "factors": {"mom_20": 0.01 * (i + 1)},
+                         "z": {"mom_20": float(i)}}
+                        for i, t in enumerate(payload.get("tickers", []))
+                    ]
+                },
+            },
+        })
+        risk_res = v3_analytics.risk_analytics(run, self.home, limit=120, market="SH")
+        self.assertTrue(risk_res["ok"], risk_res)
+        self.assertIn("default_watchlist/SH", risk_res["universe_source"])
+        self.assertGreaterEqual(len(risk_res["analytics"]["tickers"]), 2)
+
+        fac_res = v3_analytics.factors_matrix_data(run, self.home, market="SH")
+        self.assertTrue(fac_res["ok"], fac_res)
+        self.assertIn("default_watchlist/SH", fac_res["universe_source"])
+        self.assertGreaterEqual(len(fac_res["matrix"]), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

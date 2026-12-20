@@ -18,7 +18,7 @@ import {
   Switch, Table, Tag, Typography,
 } from "antd";
 import { ProCard } from "@ant-design/pro-components";
-import { fmt, noSourceText, postV3, postWb, useV3 } from "../services/api.js";
+import { fmt, getV3, noSourceText, postV3, postWb, useV3 } from "../services/api.js";
 import { useMarket } from "../services/marketContext.jsx";
 
 const { Text, Paragraph, Link } = Typography;
@@ -87,86 +87,6 @@ async function postCredentials(payload) {
     return { ok: false, error: { code: `http-${response.status}`, message: body?.error?.message || `HTTP ${response.status}` } };
   }
   return body;
-}
-
-/**
- * 只读 GET /api/v3/*（本页新增的「数据源与降级链」用）。
- * 为什么不直接用共享层 useV3：需要区分「端点未上线 / 返回非 JSON」与「接口正常但没数据」——
- * 未注册的 /api/v3/* 会落到 SPA 兜底返回 HTML（HTTP 200），共享层把这种响应折成 value=null，
- * 页面就无法如实写出原因。鉴权与查询串沿用共享层同一约定（localStorage.trading_token → Bearer），
- * 一律同源相对路径：控制台只与本服务通信（不接受外部基地址覆盖，避免同页混用事实源）。
- * 只读：只发 GET，加载与刷新都不发任何写请求。
- */
-function useReadV3(path, params = {}) {
-  const [state, setState] = React.useState({ loading: true, value: null, error: null });
-  const seqRef = React.useRef(0);
-  const key = JSON.stringify(params ?? {});
-  const read = React.useCallback(
-    async (refresh = false) => {
-      seqRef.current += 1;
-      const seq = seqRef.current;
-      setState((prev) => ({ ...prev, loading: true, error: null }));
-      const query = new URLSearchParams();
-      for (const [name, value] of Object.entries(params ?? {})) {
-        if (value === undefined || value === null || value === "") continue;
-        query.set(name, String(value));
-      }
-      if (refresh) query.set("_", String(Date.now()));
-      const suffix = query.toString();
-      // 一律同源相对路径：控制台只与本服务通信，不接受任何外部基地址覆盖
-      const url = `/api/v3/${path}${suffix ? `?${suffix}` : ""}`;
-      const headers = {};
-      try {
-        const token = window.localStorage.getItem("trading_token");
-        if (token) headers.Authorization = `Bearer ${token}`;
-      } catch {
-        /* localStorage 不可用时按未鉴权处理 */
-      }
-      let response = null;
-      try {
-        response = await window.fetch(url, { headers });
-      } catch (error) {
-        if (seqRef.current === seq) {
-          setState({ loading: false, value: null, error: `网络不可达（${url}）：${String(error?.message || error)}` });
-        }
-        return;
-      }
-      const contentType = String(response.headers.get("content-type") || "");
-      let body = null;
-      try {
-        body = await response.json();
-      } catch {
-        body = null;
-      }
-      if (seqRef.current !== seq) return;
-      if (response.status === 401) {
-        setState({ loading: false, value: null, error: "需要访问令牌：右上角「令牌」填入服务配置的 token" });
-        return;
-      }
-      if (body === null || typeof body !== "object") {
-        setState({
-          loading: false,
-          value: null,
-          error: `HTTP ${response.status} 返回的不是 JSON（content-type=${contentType || "未标注"}）：该端点可能尚未上线`,
-        });
-        return;
-      }
-      if (!response.ok) {
-        setState({ loading: false, value: body, error: body?.error?.message ? String(body.error.message) : `HTTP ${response.status}` });
-        return;
-      }
-      setState({ loading: false, value: body, error: null });
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [path, key],
-  );
-  React.useEffect(() => {
-    read(false);
-    return () => {
-      seqRef.current += 1;
-    };
-  }, [read]);
-  return { ...state, refresh: () => read(true) };
 }
 
 /** 错误原文：字符串原样展示；结构化错误保留 code 与 message（两段都不丢），其余回退到 JSON 原文。 */
@@ -249,24 +169,35 @@ function Msg({ message }) {
 export default function SettingsPage() {
   const { market, label } = useMarket();
   // 全部为全局口径（后端不按市场拆分，页面也不按市场重取）：模式 / 台账 / 环境 / 凭据 / 降级链 / 审计
+  // 已清理未渲染的 metrics / oms/orders / overview 冗余慢请求
   const settings = useV3("settings");
   const paperAcc = useV3("paper/account");
-  const metrics = useV3("metrics");
-  const overview = useV3("overview");
-  const orders = useV3("oms/orders");
   const audit = useV3("audit", { window: 120 });
   const credentials = useV3("credentials");
-  // 数据源降级链状态（只读 GET；链路为全局口径，不按市场重取）
-  const sourcesStatus = useReadV3("sources/status");
+  // 数据源降级链状态：首屏走缓存快返（GET /api/v3/sources/status），点「立即探测」才发 ?refresh=1 并发限时探测
+  const sourcesStatus = useV3("sources/status", {});
+  const [liveSources, setLiveSources] = React.useState({ loading: false, value: null, error: null });
+
+  const refreshSourcesLive = React.useCallback(async () => {
+    setLiveSources((prev) => ({ ...prev, loading: true, error: null }));
+    try {
+      const value = await getV3("sources/status", { refresh: "1" }, { refresh: true, timeoutMs: 12000 });
+      setLiveSources({ loading: false, value, error: null });
+    } catch (error) {
+      setLiveSources((prev) => ({ ...prev, loading: false, error: String(error?.message || error) }));
+    }
+  }, []);
+
+  const sourcesValue = liveSources.value ?? sourcesStatus.value;
+  const sourcesError = liveSources.error ?? sourcesStatus.error;
+  const sourcesLoading = liveSources.loading || sourcesStatus.loading;
 
   const s = settings.value ?? {};
-  const mode = String(s.trading_mode ?? overview.value?.mode ?? "");
+  const mode = String(s.trading_mode ?? "");
   const envRows = Array.isArray(s.env) ? s.env : [];
   const credKeys = Array.isArray(credentials.value?.keys) ? credentials.value.keys : [];
   const auditEntries = Array.isArray(audit.value?.data?.entries) ? audit.value.data.entries : [];
   const auditStats = audit.value?.data?.stats ?? {};
-  const stages = orders.value?.stages ?? {};
-  const nav = Number(orders.value?.nav);
   const futu = s.futu ?? {};
   const bearer = futu.mcp_bearer ?? {};
   const expiryRaw = bearer.expiry ? String(bearer.expiry) : "";
@@ -275,7 +206,6 @@ export default function SettingsPage() {
     : null;
   const envByKey = Object.fromEntries(envRows.map((item) => [item.key, item]));
   const futuReady = Boolean(futu.channel);
-  const riskReady = Number.isFinite(nav);
 
   /* ── 本地模拟交易与全机会自动执行参数（POST /api/v3/paper/config · /reset） ── */
   const paper = (paperAcc.value?.ok ? paperAcc.value : null) ?? s.paper_trading ?? {};
@@ -312,7 +242,7 @@ export default function SettingsPage() {
       } else {
         setPaperDraft(null);
         setPaperMsg({ tone: "ok", text: "已保存至 SQLite，立即生效" });
-        await Promise.all([paperAcc.refresh(), settings.refresh(), overview.refresh()]);
+        await Promise.all([paperAcc.refresh(), settings.refresh()]);
       }
     } catch (error) {
       setPaperMsg({ tone: "bad", text: `保存失败：${String(error?.message || error)}` });
@@ -331,7 +261,7 @@ export default function SettingsPage() {
         setPaperMsg({ tone: "bad", text: `重置失败：${errText(body)}` });
       } else {
         setPaperMsg({ tone: "ok", text: `已重置初始共享本金为 ¥${Number(body.initial_capital).toLocaleString("zh-CN")}` });
-        await Promise.all([paperAcc.refresh(), settings.refresh(), overview.refresh()]);
+        await Promise.all([paperAcc.refresh(), settings.refresh()]);
       }
     } catch (error) {
       setPaperMsg({ tone: "bad", text: `重置失败：${String(error?.message || error)}` });
@@ -638,17 +568,18 @@ export default function SettingsPage() {
     URL.revokeObjectURL(url);
   }
 
-  /* ── 「数据源与降级链」派生值（GET /api/v3/sources/status，只读） ──────────── */
-  const chainPayload = sourcesStatus.value && sourcesStatus.value.ok === true ? sourcesStatus.value : null;
+  /* ── 「数据源与降级链」派生值（GET /api/v3/sources/status，默认缓存快返，?refresh=1 并发探测） ──────────── */
+  const chainPayload = sourcesValue && sourcesValue.ok === true ? sourcesValue : null;
   const chainRows = Array.isArray(chainPayload?.chains) ? chainPayload.chains : [];
   const chainAvailable = chainRows.filter((row) => row?.available === true).length;
   const chainWithFallback = chainRows.filter(
     (row) => typeof row?.fallback === "string" && row.fallback.trim() !== "",
   ).length;
-  const chainReason = sourcesStatus.error
-    ? sourcesStatus.error
-    : sourcesStatus.value && sourcesStatus.value.ok === false
-      ? `${sourcesStatus.value.error?.code ?? "error"}：${sourcesStatus.value.error?.message ?? "服务端未给出原因"}`
+  const chainCached = Boolean(chainPayload?.cached);
+  const chainReason = sourcesError
+    ? sourcesError
+    : sourcesValue && sourcesValue.ok === false
+      ? `${sourcesValue.error?.code ?? "error"}：${sourcesValue.error?.message ?? "服务端未给出原因"}`
       : "GET /api/v3/sources/status 未返回 chains 清单";
 
   const unconfigured = credKeys.filter((item) => !item.present).length;
@@ -684,7 +615,7 @@ export default function SettingsPage() {
       >
         <Space size={32} wrap>
           <Statistic title="初始共享本金 (CNY)" value={paper.initial_capital ?? 100000} precision={2} prefix="¥" valueStyle={{ fontSize: 18 }} />
-          <Statistic title="当前总资产 (CNY)" value={paper.total_equity_base ?? overview.value?.equity?.current ?? 100000} precision={2} prefix="¥" valueStyle={{ fontSize: 18 }} />
+          <Statistic title="当前总资产 (CNY)" value={paper.total_equity_base ?? 100000} precision={2} prefix="¥" valueStyle={{ fontSize: 18 }} />
           <Statistic title="可用共享现金 (CNY)" value={paper.cash_base ?? 100000} precision={2} prefix="¥" valueStyle={{ fontSize: 18 }} />
           <Statistic title="台账数据库" value={paper.db_path ? "paper_trading.db" : "—"} valueStyle={{ fontSize: 15 }} />
         </Space>
@@ -1033,7 +964,10 @@ export default function SettingsPage() {
         extra={
           <Space size={8} wrap>
             <ScopeTag market={market} label={label} global />
-            <Button size="small" loading={sourcesStatus.loading} onClick={() => sourcesStatus.refresh()}>刷新</Button>
+            {chainPayload ? (
+              <Tag color={chainCached ? "default" : "blue"}>{chainCached ? "落盘缓存快照" : "实时并发探测"}</Tag>
+            ) : null}
+            <Button size="small" loading={sourcesLoading} onClick={refreshSourcesLive}>立即探测</Button>
           </Space>
         }
       >
@@ -1043,9 +977,9 @@ export default function SettingsPage() {
             <Statistic title="含降级源" value={chainWithFallback} suffix={`/ ${chainRows.length}`} valueStyle={{ fontSize: 18 }} />
             <Statistic title="最近检查" value={fmt.stamp(chainPayload.checked_at ?? chainPayload.as_of)} valueStyle={{ fontSize: 18 }} />
           </Space>
-        ) : sourcesStatus.loading ? (
+        ) : sourcesLoading ? (
           <div style={{ marginBottom: 12 }}>
-            <Text type="secondary" style={{ fontSize: 12 }}>正在探测数据源链路…</Text>
+            <Text type="secondary" style={{ fontSize: 12 }}>正在读取数据源链路…</Text>
           </div>
         ) : (
           <div style={{ marginBottom: 12 }}>
@@ -1057,7 +991,7 @@ export default function SettingsPage() {
           rowKey={(row, index) => String(row?.key ?? index)}
           dataSource={chainRows}
           pagination={false}
-          locale={emptyTable("数据源降级链", sourcesStatus.loading ? "探测中…" : chainReason)}
+          locale={emptyTable("数据源降级链", sourcesLoading ? "探测中…" : chainReason)}
           scroll={{ x: 1200 }}
           columns={[
             {
@@ -1177,7 +1111,7 @@ export default function SettingsPage() {
             type="warning"
             showIcon
             message="超阈值"
-            description="进入人工审批队列"
+            description="受本地模拟盘单笔/持仓/总敞口风控护栏拦截或降额并记录审计日志"
           />
           <Alert
             type="error"

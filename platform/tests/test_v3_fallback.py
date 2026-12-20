@@ -353,5 +353,67 @@ class SpecTests(unittest.TestCase):
             self.assertTrue(probes[spec["key"]], spec["key"])
 
 
+class CachedStatusAndBoundedProbeTests(unittest.TestCase):
+    """P0-3：默认走落盘缓存快返，?refresh=1 才执行限时并发探测。"""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="v3-fallback-cache-"))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_default_route_returns_cached_snapshot_without_live_probe(self):
+        import json
+
+        cached_payload = {
+            "as_of": "2026-12-20T05:00:00+00:00",
+            "chains": [
+                {
+                    "key": "kline", "label": "K 线", "primary": "futu/kline",
+                    "fallback": "akshare/kline", "available": True,
+                    "last_source": "akshare/kline", "last_ok": True,
+                    "checked_at": "2026-12-20T05:00:00+00:00", "error": None,
+                }
+            ],
+        }
+        (self.tmp / "v3-datasource-probe.json").write_text(
+            json.dumps(cached_payload, ensure_ascii=False), encoding="utf-8",
+        )
+        app = FakeApp()
+        v3_fallback.register(app, FakeV3Run(), self.tmp)
+        payload = asyncio.run(app.routes["/api/v3/sources/status"](keys="", refresh=False))
+        self.assertTrue(payload["ok"], payload)
+        self.assertTrue(payload["cached"])
+        self.assertEqual(payload["chains"][0]["key"], "kline")
+        self.assertTrue(payload["chains"][0]["available"])
+
+    def test_probe_chains_enforces_total_budget_concurrently(self):
+        import time
+        from unittest import mock
+
+        def slow_probe():
+            time.sleep(0.5)
+            return {"ok": True, "value": {"count": 1}}
+
+        def fast_probe():
+            return {"ok": True, "value": {"count": 1}}
+
+        fake_probes = {
+            "kline": [("fast", fast_probe)],
+            "snapshot": [("slow", slow_probe)],
+        }
+        t0 = time.monotonic()
+        with mock.patch.object(v3_fallback, "build_probes", return_value=fake_probes):
+            rows = v3_fallback.probe_chains(
+                FakeV3Run(), self.tmp, keys=["kline", "snapshot"], total_budget=0.15,
+            )
+        elapsed = time.monotonic() - t0
+        self.assertLess(elapsed, 0.45, f"总预算应及时截断慢源，实际耗时 {elapsed:.2f}s")
+        by_key = {row["key"]: row for row in rows}
+        self.assertTrue(by_key["kline"]["available"])
+        self.assertFalse(by_key["snapshot"]["available"])
+        self.assertIn("总预算", by_key["snapshot"]["error"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor, wait as wait_futures
 import random
 import time
 from datetime import datetime, timezone
@@ -639,46 +640,108 @@ def _ext_chain_rows(v3_run, home, keys, *, timeout=PROBE_CHAIN_TIMEOUT, sources_
     return rows
 
 
-def probe_chains(v3_run, home, *, keys=None, timeout=PROBE_CHAIN_TIMEOUT, sources_deps=None):
-    """逐链探测并返回 ``chains`` 列表（契约字段齐全，另附 ``attempts``/``probe``）。
+#: ``GET /api/v3/sources/status?refresh=1`` 并发探测总预算（秒），防止慢上游拖垮设置页
+PROBE_TOTAL_BUDGET_S = 5.0
+
+
+def _probe_single_chain(spec, chain, timeout):
+    value, used_source, attempts = run_chain(chain, timeout=timeout)
+    checked_at = now_iso()
+    last = attempts[-1] if attempts else {}
+    return {
+        "key": spec["key"],
+        "label": spec["label"],
+        "primary": spec["primary"],
+        "fallback": spec["fallback"],
+        "available": used_source is not None,
+        "last_source": used_source or last.get("source") or spec["primary"],
+        "last_ok": used_source is not None,
+        "checked_at": checked_at,
+        "attempts": attempts_chain(attempts),
+        "probe": (value or {}).get("probe") if isinstance(value, dict) else None,
+        "rows": (value or {}).get("rows") if isinstance(value, dict) else None,
+        "as_of": (value or {}).get("as_of") if isinstance(value, dict) else None,
+        "error": None if used_source is not None else last_error(attempts),
+        "chain_size": len(chain),
+    }
+
+
+def probe_chains(v3_run, home, *, keys=None, timeout=PROBE_CHAIN_TIMEOUT, sources_deps=None,
+                 total_budget=None):
+    """逐链并发探测并返回 ``chains`` 列表（契约字段齐全，另附 ``attempts``/``probe``）。
 
     ``available`` = 链里**至少一级**真的取到了数据；``last_source``/``last_ok`` 是实际命中
     （或最后尝试）的那一级；全失败时 ``error`` 保留最后一个上游错误原文。
 
-    ``keys`` 里出现扩展链名（``server.v3_sources_ext.EXT_CHAIN_SPECS``：rt_quote /
-    rt_order_book / northbound / macro）时追加对应扩展链的探测行（``ext:true``）；
-    **缺省探测集仍是既有 8 条**（既有单测锁定），扩展链只被显式请求时探测。
+    ``total_budget`` 给定时启用总壁钟时间上限（如生产默认 5s），超时未返回的链按
+    ``available=False`` 如实标注超时原因，绝不无限阻塞调用方。
     """
     probes = build_probes(v3_run, home, sources_deps=sources_deps)
     wanted = [key for key in (keys or [spec["key"] for spec in CHAIN_SPECS]) if key in SPEC_BY_KEY]
-    rows = []
-    for key in wanted:
-        spec = dict(SPEC_BY_KEY[key])
-        chain = probes.get(key) or []
-        value, used_source, attempts = run_chain(chain, timeout=timeout)
-        checked_at = now_iso()
-        last = attempts[-1] if attempts else {}
-        row = {
-            "key": spec["key"],
-            "label": spec["label"],
-            "primary": spec["primary"],
-            "fallback": spec["fallback"],
-            "available": used_source is not None,
-            "last_source": used_source or last.get("source") or spec["primary"],
-            "last_ok": used_source is not None,
-            "checked_at": checked_at,
-            "attempts": attempts_chain(attempts),
-            "probe": (value or {}).get("probe") if isinstance(value, dict) else None,
-            "rows": (value or {}).get("rows") if isinstance(value, dict) else None,
-            "as_of": (value or {}).get("as_of") if isinstance(value, dict) else None,
-            "error": None if used_source is not None else last_error(attempts),
-        }
-        row["chain_size"] = len(chain)
-        rows.append(row)
+    per_chain_timeout = min(float(timeout), float(total_budget)) if total_budget else float(timeout)
+    rows_by_key = {}
+    if len(wanted) <= 1 or sources_deps is not None and total_budget is None:
+        for key in wanted:
+            spec = dict(SPEC_BY_KEY[key])
+            chain = probes.get(key) or []
+            rows_by_key[key] = _probe_single_chain(spec, chain, per_chain_timeout)
+    else:
+        pool = ThreadPoolExecutor(max_workers=min(8, len(wanted)), thread_name_prefix="src-probe")
+        futures = {}
+        try:
+            for key in wanted:
+                spec = dict(SPEC_BY_KEY[key])
+                chain = probes.get(key) or []
+                futures[pool.submit(_probe_single_chain, spec, chain, per_chain_timeout)] = (key, spec, len(chain))
+            done, not_done = wait_futures(list(futures.keys()), timeout=total_budget)
+            for fut in done:
+                key, spec, chain_size = futures[fut]
+                try:
+                    rows_by_key[key] = fut.result()
+                except Exception as exc:  # noqa: BLE001
+                    rows_by_key[key] = {
+                        "key": spec["key"],
+                        "label": spec["label"],
+                        "primary": spec["primary"],
+                        "fallback": spec["fallback"],
+                        "available": False,
+                        "last_source": spec["primary"],
+                        "last_ok": False,
+                        "checked_at": now_iso(),
+                        "attempts": [],
+                        "probe": None,
+                        "rows": None,
+                        "as_of": None,
+                        "error": f"探测异常：{_error_text(exc)}",
+                        "chain_size": chain_size,
+                    }
+            for fut in not_done:
+                key, spec, chain_size = futures[fut]
+                fut.cancel()
+                rows_by_key[key] = {
+                    "key": spec["key"],
+                    "label": spec["label"],
+                    "primary": spec["primary"],
+                    "fallback": spec["fallback"],
+                    "available": False,
+                    "last_source": spec["primary"],
+                    "last_ok": False,
+                    "checked_at": now_iso(),
+                    "attempts": [],
+                    "probe": None,
+                    "rows": None,
+                    "as_of": None,
+                    "error": f"探测超过总预算（{total_budget:g}s），上游响应超时",
+                    "chain_size": chain_size,
+                }
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+
+    rows = [rows_by_key[key] for key in wanted if key in rows_by_key]
     ext_keys = [key for key in (keys or [])
                 if key not in SPEC_BY_KEY and key in _EXT_SPEC_KEYS(home)]
     if ext_keys:
-        rows.extend(_ext_chain_rows(v3_run, home, ext_keys, timeout=timeout,
+        rows.extend(_ext_chain_rows(v3_run, home, ext_keys, timeout=per_chain_timeout,
                                     sources_deps=sources_deps))
     return rows
 
@@ -703,13 +766,46 @@ def register(app, v3_run, home, deps=None):
     （注入 ``v3_sources.Deps``，用假 akshare/假 fetch 替掉真实网络）。
     """
     deps = deps or {}
-    probe = deps.get("probe") or (
-        lambda keys: probe_chains(v3_run, home, keys=keys, sources_deps=deps.get("sources_deps")))
+    custom_probe = deps.get("probe")
+    probe = custom_probe or (
+        lambda keys: probe_chains(
+            v3_run,
+            home,
+            keys=keys,
+            sources_deps=deps.get("sources_deps"),
+            total_budget=None if deps.get("sources_deps") is not None else PROBE_TOTAL_BUDGET_S,
+        )
+    )
 
     @app.get("/api/v3/sources/status")
-    async def v3_sources_status(keys: str = ""):
-        """各数据源降级链的**真实**可用性（一次轻量只读探测；不探测任何写端点）。"""
+    async def v3_sources_status(keys: str = "", refresh: bool = False):
+        """各数据源降级链的**真实**可用性。
+
+        默认优先返回最近落盘缓存（``v3-datasource-probe.json``，秒级响应）；
+        传 ``refresh=1`` 或尚无落盘缓存（或显式指定 ``keys``）时执行并发限时只读探测（总预算 ≤ 5s）。
+        """
         wanted = [item.strip() for item in str(keys or "").split(",") if item.strip()] or None
+        if custom_probe is None and not refresh and wanted is None:
+            from server.observability import load_datasource_probe
+            cached = await asyncio.to_thread(load_datasource_probe, home)
+            if isinstance(cached, dict) and isinstance(cached.get("chains"), list) and cached["chains"]:
+                probed_at = cached.get("probed_at_iso") or cached.get("as_of") or now_iso()
+                hydrated = []
+                for row in cached["chains"]:
+                    if not isinstance(row, dict):
+                        continue
+                    item = dict(row)
+                    item.setdefault("last_ok", bool(item.get("available")))
+                    item.setdefault("checked_at", probed_at)
+                    hydrated.append(item)
+                return {
+                    "ok": True,
+                    "cached": True,
+                    "as_of": probed_at,
+                    "chains": hydrated,
+                    "note": NOTE,
+                    "probe_policy": "默认返回最近落盘探测缓存（毫秒级）；传 refresh=1 触发并发限时实时重探（总预算 ≤ 5s）",
+                }
         try:
             chains = await asyncio.to_thread(probe, wanted)
         except Exception as error:  # noqa: BLE001 —— 统一信封，不把栈透给前端
@@ -717,22 +813,16 @@ def register(app, v3_run, home, deps=None):
         if not isinstance(chains, list):
             return {"ok": False, "error": {"code": "sources/bad-probe",
                                            "message": f"探测器返回了 {type(chains).__name__}，不是链列表"}}
-        # 规格 §8.3：把这次**真实**探测的结果落盘，供 Prometheus 出口 ``/metrics`` 读取。
-        # 理由：``/metrics`` 抓取路径上**不能**再发起外部探测（富途探测要消耗限流额度，
-        # 用监控触发「被限流」告警是自伤），所以降级链指标只能来自「别人已经探测过的结果」。
-        # best-effort：落盘失败不阻断本响应（与仓库其余留痕同义）。
-        #
-        # 惰性 import 是**必须**的：``server.observability`` → ``server.v3_ops`` →
-        # ``server.v3_universe`` → ``server.v3_quality`` → 本模块，顶层 import 会形成
-        # 循环（本模块此时只初始化到一半，``PROBE_CHAIN_TIMEOUT`` 还不存在）。
         from server.observability import record_datasource_probe
-        record_datasource_probe(home, chains)
+        if wanted is None:
+            record_datasource_probe(home, chains)
         return {
             "ok": True,
+            "cached": False,
             "as_of": now_iso(),
             "chains": chains,
             "note": NOTE,
-            "probe_policy": "每条链按主源→降级源各做一次轻量只读探测；空结果视同不可用",
+            "probe_policy": "每条链按主源→降级源并发只读探测（总预算 ≤ 5s）；空结果视同不可用",
         }
 
     app.state.v3_fallback = {"routes": ("/api/v3/sources/status",)}

@@ -19,7 +19,7 @@
 // 本页**没有任何写动作**：全部是 GET /api/v3/*（useV3 读），不提供规则编辑入口。
 import React from "react";
 import {
-  Alert, Col, Descriptions, Empty, Row, Space, Statistic, Table, Tag, Timeline, Typography,
+  Alert, Col, Descriptions, Empty, Row, Segmented, Space, Statistic, Table, Tag, Timeline, Typography,
 } from "antd";
 import { ProCard } from "@ant-design/pro-components";
 import { useV3, fmt, noSourceText } from "../services/api.js";
@@ -1166,7 +1166,7 @@ function BlocksCard({ orders, gateView }) {
           <Table size="small" rowKey="key" pagination={false} columns={columns} dataSource={data} scroll={{ x: 900 }} />
           <Text type="secondary" style={{ fontSize: 12 }}>
             {`口径：stage 为 manual / blocked / blocked_industry / rejected 的订单（当前台账 ${rows.length} 单）。
-            manual＝单笔占比超上限退回人工确认；blocked_industry＝单一行业暴露超上限被下单前闸门强制阻断；
+            manual＝历史 OMS 单笔超限标记（本地模拟盘当前由仓位与总敞口风控护栏自动校验）；blocked_industry＝单一行业暴露超上限被下单前闸门强制阻断；
             blocked＝回撤触及红线强制阻断；rejected＝券商/通道拒绝。触发规则列优先取后端 risk.rule 原文。
             资金不足（FR-EXEC-003 资金检查：订单金额 > 真实可用购买力）同样落 blocked，原因写在 risk.reasons 原文里。`}
           </Text>
@@ -1203,8 +1203,11 @@ function NoSourceCard() {
 /* ── 页面 ───────────────────────────────────────────────────────────────── */
 export default function 风险监控Page() {
   const { market } = useMarket();
-  // 组合口径随市场：组合风险量 / 行业暴露 / 持仓来源都显式带 market（后端缺省值各不相同，绝不靠默认）
-  const analytics = useV3("risk/analytics", { limit: 250, market });
+  // 组合视角：支持「全三市场共享 10 万组合（ALL）」与「仅当前市场（SH/HK/US）」两种口径切换；
+  // 单市场持仓 <2 只时，后端自动以对应市场观察池补齐风险截面并标注 universe_source。
+  const [portfolioScope, setPortfolioScope] = React.useState("ALL");
+  const riskMarket = portfolioScope === "ALL" ? "ALL" : market;
+  const analytics = useV3("risk/analytics", { limit: 250, market: riskMarket }, [riskMarket]);
   const risk = useV3("risk", {});
   const ordersEnv = useV3("oms/orders", { market });
   const execution = useV3("execution", { market });
@@ -1239,6 +1242,30 @@ export default function 风险监控Page() {
 
   return (
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
+      <ProCard bordered size="small" bodyStyle={{ padding: "10px 16px" }}>
+        <Space style={{ width: "100%", justifyContent: "space-between" }} wrap>
+          <Space size={10} wrap>
+            <Text strong>组合风险视角</Text>
+            <Segmented
+              size="small"
+              value={portfolioScope}
+              onChange={(val) => setPortfolioScope(String(val))}
+              options={[
+                { value: "ALL", label: "全三市场共享 10 万组合（推荐）" },
+                { value: "MARKET", label: `仅当前市场（${marketLabel(market)} ${market}）` },
+              ]}
+            />
+            {OK(analytics.value) && analytics.value.portfolioSource ? (
+              <Tag color={portfolioScope === "ALL" ? "blue" : "default"}>
+                {String(analytics.value.portfolioSource)}
+              </Tag>
+            ) : null}
+          </Space>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {universeSource ? `样本池来源：${String(universeSource)}` : `接口：/api/v3/risk/analytics?market=${riskMarket}`}
+          </Text>
+        </Space>
+      </ProCard>
       {gateView.available && gateView.failOpen ? (
         <Alert
           type="warning"

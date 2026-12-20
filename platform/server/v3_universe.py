@@ -54,6 +54,7 @@ __all__ = [
     "A_SHARE_PREFIXES",
     "BENCHMARKS",
     "CACHE_ENV",
+    "DEFAULT_MARKET_WATCHLIST",
     "DEFAULT_TTL_MS",
     "MARKETS",
     "NEGATIVE_TTL_MS",
@@ -65,12 +66,20 @@ __all__ = [
     "market_of_ticker",
     "normalize_market",
     "read_config",
+    "resolve_all_markets_portfolio",
     "resolve_universe",
+    "supplement_universe_for_cross_section",
     "universe_note",
 ]
 
 #: 支持的三个市场口径（A 股统一记 ``SH``）
 MARKETS = ("SH", "HK", "US")
+#: 仅在「单市场真实持仓仅 1 只、不足以计算横截面因子/组合风控」时用于补齐候选池的标准主流观察标的
+DEFAULT_MARKET_WATCHLIST = {
+    "SH": ("SH.601318", "SH.600519", "SH.600036", "SZ.000858", "SZ.300750", "SH.600000"),
+    "HK": ("HK.00700", "HK.09988", "HK.03690", "HK.01810", "HK.01299", "HK.00941"),
+    "US": ("US.AAPL", "US.MSFT", "US.NVDA", "US.AMZN", "US.GOOGL", "US.META"),
+}
 #: A 股三个交易所前缀（全部归入 ``SH`` 口径）
 A_SHARE_PREFIXES = ("SH", "SZ", "BJ")
 #: 可被识别的规范前缀（含 A 股三所）
@@ -402,6 +411,71 @@ def _positions_universe(wb_call, home, market):
     if not tickers:
         bits.append(f"该市场（{market}）账户没有可取的真实持仓")
     return tickers or None, f"{source}#{market}", "；".join(bits)
+
+
+def supplement_universe_for_cross_section(tickers, market, *, min_count=2, target_count=6, base_source=""):
+    """当某市场真实持仓仅有 1 只（不足以计算横截面因子或组合风控）时，用该市场标准观察池补齐。
+
+    只在 ``1 <= len(tickers) < min_count`` 且存在对应市场观察池时生效；0 持仓不触发
+    （保留 ``market/no-universe`` 诚实语义），并将补齐事实明确写进返回来源字符串。
+    """
+    existing = [str(item).strip().upper() for item in (tickers or []) if str(item or "").strip()]
+    code = normalize_market(market)
+    if not existing or len(existing) >= min_count or code not in DEFAULT_MARKET_WATCHLIST:
+        return existing, base_source, False
+    merged = list(existing)
+    for cand in DEFAULT_MARKET_WATCHLIST[code]:
+        if cand not in merged:
+            merged.append(cand)
+        if len(merged) >= target_count:
+            break
+    src = f"{base_source or f'positions#{code}'}+default_watchlist/{code}（持仓仅 {len(existing)} 只，以观察池补齐横截面）"
+    return merged, src, True
+
+
+def resolve_all_markets_portfolio(wb_call):
+    """跨三市场（SH/HK/US）全组合真实持仓解析：按 CNY 折算市值（``mv_base`` / ``mv``）加权。
+
+    用于本地 10 万 CNY 跨市场共享资金池在风险页查看整体组合风险（``market=ALL``）。
+    返回 ``(weights_dict, source_text, universe_source, error_note)``。
+    """
+    try:
+        envelope = wb_call("positions", {})
+    except Exception as error:  # noqa: BLE001
+        return None, None, None, f"真实持仓不可读（positions 调用异常：{type(error).__name__}: {error}）"
+    if not isinstance(envelope, dict) or not envelope.get("ok"):
+        err = (envelope or {}).get("error") if isinstance(envelope, dict) else {}
+        return None, None, None, f"真实持仓不可读（{(err or {}).get('code') or 'unknown'}：{(err or {}).get('message') or '无明细'}）"
+    value = envelope.get("value") if isinstance(envelope.get("value"), dict) else {}
+    source = value.get("source") if isinstance(value.get("source"), str) and value.get("source") else "local/paper_trading.db"
+    groups = [g for g in (value.get("groups") or []) if isinstance(g, dict)]
+    mv_by_ticker = {}
+    for group in groups:
+        hint = market_of_account_label(group.get("market"))
+        for row in (group.get("positions") or []):
+            if not isinstance(row, dict):
+                continue
+            sym = row.get("symbol") or row.get("code") or row.get("ticker")
+            ticker = canonical_ticker(sym, hint)
+            if not ticker:
+                continue
+            raw_mv = row.get("mv_base") if row.get("mv_base") is not None else row.get("mv")
+            try:
+                mv = float(raw_mv)
+            except (TypeError, ValueError):
+                mv = 0.0
+            mv_by_ticker[ticker] = mv_by_ticker.get(ticker, 0.0) + max(mv, 0.0)
+    if not mv_by_ticker:
+        return None, None, None, f"全三市场共享资金池当前无持仓（{source}）"
+    total_mv = sum(mv_by_ticker.values())
+    if total_mv > 0:
+        weights = {t: mv / total_mv for t, mv in mv_by_ticker.items()}
+        src_text = f"全三市场共享组合（实际市值权重，{len(weights)} 只，来源 {source}）"
+    else:
+        eq = 1.0 / len(mv_by_ticker)
+        weights = {t: eq for t in mv_by_ticker}
+        src_text = f"全三市场共享组合（等权，{len(weights)} 只，来源 {source}）"
+    return weights, src_text, f"{source}#ALL", None
 
 
 # ---------------------------------------------------------------------------

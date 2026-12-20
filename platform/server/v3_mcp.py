@@ -387,6 +387,7 @@ PARAM_DOCS_OVERRIDES = {
     ("/api/v3/risk/funding-check", "price"): "下单价格（与 qty 一起算订单金额）",
     ("/api/v3/risk/funding-check", "side"): "交易方向：BUY / SELL（只作读数标注，不改变闸门语义）",
     ("/api/v3/risk/analytics", "details"): "true 时附带逐日明细（净值/回撤序列），false 只给汇总量",
+    ("/api/v3/sources/status", "refresh"): "true 时强制并发实时重探（总预算 ≤ 5s），false 默认优先返回最近落盘缓存",
     ("/api/v3/sdk/sessions", "session"): "只看某个会话 id（缺省聚合全部会话）",
     ("/api/v3/sdk/sessions", "since"): "从第几条事件开始回放（事件环下标，缺省 0）",
     ("/api/v3/headless/log", "offset"): "分页起点（缺省 0）",

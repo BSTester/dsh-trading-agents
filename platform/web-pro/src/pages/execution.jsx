@@ -125,6 +125,7 @@ export default function ExecutionPage() {
   const [selectedOmsId, setSelectedOmsId] = React.useState(null);
 
   const [marketFilter, setMarketFilter] = React.useState("ALL");
+  const prevMarketRef = React.useRef(market);
   const [symbol, setSymbol] = React.useState("US.AAPL");
   const [side, setSide] = React.useState("BUY");
   const [orderType, setOrderType] = React.useState("MARKET");
@@ -135,6 +136,22 @@ export default function ExecutionPage() {
   const [feedback, setFeedback] = React.useState(null);
   const [resetOpen, setResetOpen] = React.useState(false);
   const [resetCap, setResetCap] = React.useState(100000);
+  const anyBusy = Boolean(busy);
+
+  // 顶部市场切换联动：切市场时自动同步账本筛选与快捷下单默认标的（首屏默认 ALL 查看共享三市场）
+  React.useEffect(() => {
+    if (prevMarketRef.current === market) return;
+    prevMarketRef.current = market;
+    setMarketFilter(market);
+    const preset = QUICK_SYMBOLS.find((q) =>
+      market === "SH" ? q.symbol.startsWith("SH.") || q.symbol.startsWith("SZ.") : q.symbol.startsWith(`${market}.`),
+    );
+    if (preset) {
+      setSymbol(preset.symbol);
+      setQty(preset.qty);
+      setPrice(preset.price);
+    }
+  }, [market]);
 
   const acct = account.value && account.value.ok ? account.value : null;
   const fxRates = (acct && acct.fx_rates) || {};
@@ -188,18 +205,44 @@ export default function ExecutionPage() {
   };
 
   const handlePlaceOrder = async () => {
+    if (anyBusy) return;
+    const cleanSymbol = String(symbol || "").trim().toUpperCase();
+    const numQty = Number(qty);
+    const numPrice = price === null || price === "" || price === undefined ? null : Number(price);
+
+    if (!cleanSymbol) {
+      setFeedback({ type: "warning", text: "请填写标的代码（如 SH.601318 / HK.00700 / US.AAPL）" });
+      return;
+    }
+    if (!/^(SH|SZ|BJ|HK|US)\.[A-Z0-9._-]+$/.test(cleanSymbol)) {
+      setFeedback({ type: "warning", text: `标的代码格式不正确「${cleanSymbol}」，需带市场前缀（如 SH.601318、HK.00700、US.AAPL）` });
+      return;
+    }
+    if (!Number.isInteger(numQty) || numQty <= 0) {
+      setFeedback({ type: "warning", text: "委托数量必须为大于 0 的整数股" });
+      return;
+    }
+    if (/^(SH|SZ|BJ)\./.test(cleanSymbol) && side === "BUY" && numQty % 100 !== 0) {
+      setFeedback({ type: "warning", text: `A 股买入须为 100 股整数倍（当前填写 ${numQty} 股）` });
+      return;
+    }
+    if (orderType === "LIMIT" && (numPrice === null || !Number.isFinite(numPrice) || numPrice <= 0)) {
+      setFeedback({ type: "warning", text: "限价单（LIMIT）必须填写大于 0 的委托价格" });
+      return;
+    }
+
     setBusy("order");
     setFeedback(null);
     try {
       const payload = {
-        symbol: String(symbol || "").trim(),
+        symbol: cleanSymbol,
         side,
-        qty: Number(qty),
+        qty: numQty,
         order_type: orderType,
         reason: reason.trim() || "工作台手工本地模拟委托",
       };
-      if (price !== null && price !== "" && Number(price) > 0) {
-        payload.price = Number(price);
+      if (numPrice !== null && Number.isFinite(numPrice) && numPrice > 0) {
+        payload.price = numPrice;
       }
       const res = await postV3("paper/order", payload);
       if (res?.ok) {
@@ -364,6 +407,7 @@ export default function ExecutionPage() {
           <Button
             size="small"
             danger
+            disabled={anyBusy}
             loading={busy === `cancel-${r.order_id}`}
             onClick={() => handleCancelOrder(r.order_id)}
           >
@@ -423,6 +467,7 @@ export default function ExecutionPage() {
               <Switch
                 aria-label="全机会自动交易开关"
                 checked={Boolean(acct?.auto_trade_enabled ?? true)}
+                disabled={anyBusy}
                 loading={busy === "toggle"}
                 onChange={handleToggleAutoTrade}
               />
@@ -430,15 +475,16 @@ export default function ExecutionPage() {
             <Button
               size="small"
               type="primary"
+              disabled={anyBusy}
               loading={busy === "scan"}
               onClick={handleScanOpportunities}
             >
               扫描三市场机会并自动交易
             </Button>
-            <Button size="small" danger onClick={() => setResetOpen(true)}>
+            <Button size="small" danger disabled={anyBusy} onClick={() => setResetOpen(true)}>
               重置资金
             </Button>
-            <Button size="small" onClick={refreshAll}>刷新</Button>
+            <Button size="small" disabled={anyBusy} onClick={refreshAll}>刷新</Button>
           </Space>
         }
       >
@@ -646,6 +692,7 @@ export default function ExecutionPage() {
               type="primary"
               size="small"
               danger={side === "SELL"}
+              disabled={anyBusy}
               loading={busy === "order"}
               onClick={handlePlaceOrder}
             >

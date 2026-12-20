@@ -1057,15 +1057,22 @@ def create_app(home=None, dist=None, config=None, analytics=None, series=None, c
         }
 
         def collect():
+            from concurrent.futures import ThreadPoolExecutor
+
             out = {}
             errors = []
-            for key, (tool, payload) in wanted.items():
-                envelope = v3_run(tool, payload)
-                if envelope.get("ok"):
-                    out[key] = envelope.get("value")
-                else:
-                    out[key] = None
-                    errors.append({"tool": tool, "error": envelope.get("error")})
+
+            def _run_one(item):
+                key, (tool, payload) = item
+                return key, tool, v3_run(tool, payload)
+
+            with ThreadPoolExecutor(max_workers=len(wanted), thread_name_prefix="v3-ov") as pool:
+                for key, tool, envelope in pool.map(_run_one, wanted.items()):
+                    if envelope.get("ok"):
+                        out[key] = envelope.get("value")
+                    else:
+                        out[key] = None
+                        errors.append({"tool": tool, "error": envelope.get("error")})
             return out, errors
 
         values, errors = await asyncio.to_thread(collect)

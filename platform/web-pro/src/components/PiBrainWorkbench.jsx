@@ -26,7 +26,7 @@ import {
   Typography,
 } from "antd";
 import { ProCard } from "@ant-design/pro-components";
-import { fmt, getV3, noSourceText, postV3, useV3 } from "../services/api.js";
+import { fmt, getV3, noSourceText, postV3, streamV3, useV3 } from "../services/api.js";
 import { useMarket, marketTicker } from "../services/marketContext.jsx";
 import { Markdown } from "../lib/markdown.jsx";
 
@@ -329,17 +329,16 @@ export default function PiBrainWorkbench() {
       setChatHistory((prev) => prev.map((row) => (row.id === `${msgId}-a` ? updater(row) : row)));
     };
     try {
-      const resp = await fetch("/api/v3/brain/pi/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-        signal: controller.signal,
-        body: JSON.stringify({
+      const resp = await streamV3(
+        "brain/pi/chat",
+        {
           message: text,
           ticker: attachDossier ? ticker.trim() || undefined : undefined,
           depth: "quick",
           stream: true,
-        }),
-      });
+        },
+        { signal: controller.signal },
+      );
       const ct = resp.headers.get("content-type") || "";
       if (!resp.ok || !ct.includes("text/event-stream") || !resp.body) {
         const res = await resp.json().catch(() => ({ ok: false, error: { message: `HTTP ${resp.status}` } }));
@@ -357,7 +356,7 @@ export default function PiBrainWorkbench() {
       let buf = "";
       const processChunks = (chunks) => {
         for (const chunk of chunks) {
-          for (const line of chunk.split("\n")) {
+          for (const line of chunk.replace(/\r\n/g, "\n").split("\n")) {
             if (!line.startsWith("data:")) continue;
             const raw = line.slice(5).trim();
             if (!raw) continue;

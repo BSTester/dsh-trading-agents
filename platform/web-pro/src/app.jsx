@@ -52,14 +52,15 @@ function prefersReducedMotion() {
     && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** 页头：统一市场切换 + 本地模拟盘状态与自动交易徽章 + 数据时点 */
+/** 页头：统一市场切换 + 本地模拟盘状态与自动交易徽章 + 数据时点（改走轻量 /api/v3/paper/account，消除慢 overview 重复调用） */
 function HeaderExtra() {
-  const overview = useV3("overview", {});
-  const paper = overview.value?.paper_account ?? null;
-  const autoOn = paper ? Boolean(paper.auto_trade_enabled) : true;
+  const paperRes = useV3("paper/account", {});
+  const paper = paperRes.value?.ok ? paperRes.value : null;
+  const autoOn = paper ? Boolean(paper.auto_trade_enabled ?? paper.config?.auto_trade_enabled) : true;
   const equityText = paper && Number.isFinite(Number(paper.total_equity_base))
     ? `¥${Number(paper.total_equity_base).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
     : null;
+  const stamp = paper?.as_of || paper?.fx_rates?.USD?.as_of || null;
   return (
     <Space size="middle">
       <MarketPicker />
@@ -70,7 +71,7 @@ function HeaderExtra() {
         />
       </Tooltip>
       <Typography.Text type="secondary" style={{ fontSize: 12, fontVariantNumeric: "tabular-nums" }}>
-        {overview.value?.generated_at ? `数据时点 ${String(overview.value.generated_at).slice(0, 19)}` : "数据时点 —"}
+        {stamp ? `数据时点 ${String(stamp).replace("T", " ").slice(0, 19)}` : "数据时点 —"}
       </Typography.Text>
     </Space>
   );

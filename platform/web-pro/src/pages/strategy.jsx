@@ -156,6 +156,7 @@ function PipelineCard({ env, refresh, ticker, market }) {
   const run = OK(env) ? env.run : null;
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState(null);
+  const [lastAutoTrade, setLastAutoTrade] = React.useState(null);
   const details = pipelineDetails(run);
   // run 记录自带 market 时原样显示（服务端按该市场落盘）；未返回则标「未返回」，不臆测
   const runMarket = run && run.market ? String(run.market) : null;
@@ -167,7 +168,9 @@ function PipelineCard({ env, refresh, ticker, market }) {
     const body = await postV3("strategy/run", { topN: 2, window: 20, market });
     setBusy(false);
     if (OK(body)) {
-      const ac = body.auto_trade?.counts;
+      const autoTrade = body.auto_trade || null;
+      setLastAutoTrade(autoTrade ? { ...autoTrade, market: (body.run || {}).market || market, asOf: (body.run || {}).asOf } : null);
+      const ac = autoTrade?.counts;
       const autoSuffix = ac
         ? ` · 自动交易：成交 ${ac.executed || 0} / 跳过 ${ac.skipped || 0} / 幂等去重 ${ac.duplicate_skipped || 0}`
         : "";
@@ -240,6 +243,47 @@ function PipelineCard({ env, refresh, ticker, market }) {
         </Space>
       )}
       {note ? <Alert style={{ marginTop: 10 }} type={note.tone === "ok" ? "success" : note.tone === "err" ? "error" : "info"} showIcon message={note.text} /> : null}
+      {lastAutoTrade ? (
+        <ProCard
+          size="small"
+          bordered
+          style={{ marginTop: 10 }}
+          title={
+            <Space size={8} wrap>
+              <span>本轮自动交易执行摘要</span>
+              <Tag color={lastAutoTrade.auto_trade_enabled === false ? "default" : "blue"}>
+                {lastAutoTrade.auto_trade_enabled === false ? "自动交易关闭" : "本地模拟盘已自动接管"}
+              </Tag>
+              <Tag>{`market=${lastAutoTrade.market || market}`}</Tag>
+            </Space>
+          }
+          extra={
+            <Typography.Link href="#/execution">前往本地模拟交易与自动执行审计 →</Typography.Link>
+          }
+        >
+          <Space size={24} wrap style={{ marginBottom: Array.isArray(lastAutoTrade.items) && lastAutoTrade.items.length ? 10 : 0 }}>
+            <Statistic title="自动成交" value={lastAutoTrade.counts?.executed ?? 0} suffix="笔" valueStyle={{ fontSize: 16, color: "#3fb950" }} />
+            <Statistic title="规则/风控跳过" value={lastAutoTrade.counts?.skipped ?? 0} suffix="笔" valueStyle={{ fontSize: 16 }} />
+            <Statistic title="风控拒单" value={lastAutoTrade.counts?.rejected ?? 0} suffix="笔" valueStyle={{ fontSize: 16, color: (lastAutoTrade.counts?.rejected ?? 0) > 0 ? "#f8514d" : undefined }} />
+            <Statistic title="幂等去重" value={lastAutoTrade.counts?.duplicate_skipped ?? 0} suffix="笔" valueStyle={{ fontSize: 16 }} />
+          </Space>
+          {Array.isArray(lastAutoTrade.items) && lastAutoTrade.items.length > 0 ? (
+            <Space direction="vertical" size={4} style={{ width: "100%" }}>
+              {lastAutoTrade.items.slice(0, 6).map((item, idx) => (
+                <Text key={item.id || `${item.symbol}-${idx}`} style={{ fontSize: 12 }}>
+                  <Tag color={item.status === "executed" ? "success" : item.status === "rejected" ? "error" : "default"}>
+                    {String(item.status || "—")}
+                  </Tag>
+                  <Text code>{String(item.symbol || "—")}</Text>{" "}
+                  {item.action ? `${item.action} ` : ""}
+                  {Number(item.qty) > 0 ? `${item.qty} 股 ` : ""}
+                  {item.reason ? `· ${String(item.reason)}` : ""}
+                </Text>
+              ))}
+            </Space>
+          ) : null}
+        </ProCard>
+      ) : null}
     </ProCard>
   );
 }
