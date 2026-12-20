@@ -253,6 +253,30 @@ class PiBrainUnitTests(unittest.TestCase):
         pi_brain.save_brain_config(self.home, {"adapter": "claude-code"})
         self.assertIsInstance(pi_brain.get_adapter(self.home), pi_brain.ClaudeCodeAdapter)
 
+    def test_stream_turn_handles_over_500_events_without_deadlock(self):
+        runtime = pi_brain.PiRpcRuntime(pi_bin="pi", home=self.home, config={})
+
+        def fake_send_command(payload, timeout=20.0):
+            if payload.get("type") == "prompt":
+                def emit():
+                    for i in range(650):
+                        runtime._handle_record({
+                            "type": "message_update",
+                            "assistantMessageEvent": {"type": "text_delta", "delta": "a"},
+                        })
+                    runtime._handle_record({"type": "agent_settled"})
+                import threading
+                threading.Thread(target=emit, daemon=True).start()
+                return {"ok": True, "data": {"disposition": "started"}}
+            return {"ok": True, "data": {}}
+
+        runtime.send_command = fake_send_command
+        evts = list(runtime.stream_turn("long report", timeout=5.0))
+        result = [e for e in evts if e.get("type") == "result"][-1]
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(len(result["answer"]), 650)
+        self.assertEqual(result["event_count"], 651)
+
 
 class PiRpcIntegrationTests(unittest.TestCase):
     """验证真实 `pi --mode rpc` 进程启动、JSONL 握手（get_state / get_available_models）与安全退出。"""

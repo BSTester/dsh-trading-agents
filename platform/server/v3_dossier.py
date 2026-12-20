@@ -279,6 +279,22 @@ def _collect_market(v3_run, norm_ticker, market, depth, ext_deps):
                 quote_source = q.get("source")
         except Exception:  # noqa: BLE001
             quote = None
+    elif depth == "full" and market in ("US", "HK"):
+        try:
+            ob = v3_run("rt_order_book", {"code": norm_ticker})
+            if isinstance(ob, dict) and ob.get("ok") and ob.get("value"):
+                val = ob["value"]
+                row = val[0] if isinstance(val, list) and val else (val if isinstance(val, dict) else None)
+                books = (row or {}).get("books") if isinstance(row, dict) else None
+                book = books[0] if isinstance(books, list) and books else (row if isinstance(row, dict) else None)
+                if isinstance(book, dict):
+                    bids = (book.get("bid_list") or book.get("bids") or [])[:3]
+                    asks = (book.get("ask_list") or book.get("asks") or [])[:3]
+                    if bids or asks:
+                        quote = {"bids": bids, "asks": asks, "exchange": book.get("exchange")}
+                        quote_source = "futu/rt_order_book"
+        except Exception:  # noqa: BLE001
+            quote = None
 
     source = value.get("source") or "series"
     if quote_source:
@@ -293,6 +309,29 @@ def _collect_market(v3_run, norm_ticker, market, depth, ext_deps):
                        summary=summary, data=data, ms=(time.monotonic() - t0) * 1000), bars
 
 
+def _compact_capital_flow(val):
+    if isinstance(val, dict) and isinstance(val.get("flow_list"), list) and len(val["flow_list"]) > 8:
+        fl = val["flow_list"]
+        out = {k: v for k, v in val.items() if k != "flow_list"}
+        out["count"] = len(fl)
+        out["first"] = fl[0]
+        out["latest"] = fl[-1]
+        out["tail"] = fl[-5:]
+        return out
+    return val
+
+
+def _compact_short_interest(val):
+    if isinstance(val, dict) and isinstance(val.get("items"), list) and len(val["items"]) > 6:
+        items = val["items"]
+        out = {k: v for k, v in val.items() if k != "items"}
+        out["count"] = len(items)
+        out["latest"] = items[0]
+        out["recent"] = items[:6]
+        return out
+    return val
+
+
 def _collect_capital(v3_run, norm_ticker, market, depth, ext_deps):
     t0 = time.monotonic()
     parts = {}
@@ -301,7 +340,7 @@ def _collect_capital(v3_run, norm_ticker, market, depth, ext_deps):
 
     cf = v3_run("capital_flow", {"code": norm_ticker})
     if isinstance(cf, dict) and cf.get("ok") and cf.get("value"):
-        parts["capital_flow"] = cf.get("value")
+        parts["capital_flow"] = _compact_capital_flow(cf.get("value"))
         sources.append("futu/capital_flow")
     elif isinstance(cf, dict) and cf.get("error"):
         errors.append({"part": "capital_flow", "error": cf["error"]})
@@ -324,7 +363,7 @@ def _collect_capital(v3_run, norm_ticker, market, depth, ext_deps):
     if depth == "full" and market in ("HK", "US"):
         si = v3_run("short_interest", {"code": norm_ticker})
         if isinstance(si, dict) and si.get("ok") and si.get("value"):
-            parts["short_interest"] = si.get("value")
+            parts["short_interest"] = _compact_short_interest(si.get("value"))
             sources.append("futu/short_interest")
         elif isinstance(si, dict) and si.get("error"):
             errors.append({"part": "short_interest", "error": si["error"]})

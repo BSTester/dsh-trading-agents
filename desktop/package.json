@@ -1,7 +1,7 @@
 {
   "name": "dsh-quant-desktop",
   "version": "1.0.0",
-  "description": "单大脑全维量化投研与交易桌面端（Electron + 本地 FastAPI 工作台 + Pi 单大脑）",
+  "description": "量化投研与交易桌面工作台（Electron + 本地 FastAPI 工作台）",
   "author": "Quant Brain Workbench",
   "main": "main.js",
   "private": true,

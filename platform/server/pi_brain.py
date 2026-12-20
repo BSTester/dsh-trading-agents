@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import queue
 import re
 import shutil
 import subprocess
@@ -329,6 +330,7 @@ class PiRpcRuntime:
         self._pending: dict[str, tuple[threading.Event, dict]] = {}
         self._events: list[dict] = []
         self._events_cond = threading.Condition()
+        self._subscribers: set[queue.Queue] = set()
         self._stderr_tail: list[str] = []
         self._running = False
         self._last_error: str | None = None
@@ -437,8 +439,11 @@ class PiRpcRuntime:
             self._last_error = f"stdout 读取异常：{error}"
         finally:
             self._running = False
+            exit_event = {"type": "_process_exited", "code": self._proc.poll() if self._proc else None}
             with self._events_cond:
-                self._events.append({"type": "_process_exited", "code": self._proc.poll() if self._proc else None})
+                self._events.append(exit_event)
+                for sub in list(self._subscribers):
+                    sub.put(exit_event)
                 self._events_cond.notify_all()
             with self._lock:
                 for ev, slot in self._pending.values():
@@ -461,6 +466,8 @@ class PiRpcRuntime:
             self._events.append(record)
             if len(self._events) > 500:
                 self._events = self._events[-500:]
+            for sub in list(self._subscribers):
+                sub.put(record)
             self._events_cond.notify_all()
 
     def send_command(self, payload: dict, *, timeout: float = 20.0) -> dict:
@@ -496,35 +503,35 @@ class PiRpcRuntime:
 
     def stream_turn(self, message: str, *, streaming_behavior: str | None = None, timeout: float = 180.0):
         """逐事件实时产出 Pi RPC 流式输出（text_delta / tool_start / tool_end / result）。"""
+        sub: queue.Queue = queue.Queue()
         with self._events_cond:
-            cursor = len(self._events)
-        cmd = {"type": "prompt", "message": message}
-        if streaming_behavior in ("steer", "followUp"):
-            cmd["streamingBehavior"] = streaming_behavior
-        accepted = self.send_command(cmd, timeout=20.0)
-        if not accepted.get("ok"):
-            yield {"type": "result", **accepted}
-            return
-        disposition = ((accepted.get("data") or {}).get("disposition")) if isinstance(accepted.get("data"), dict) else None
-        if disposition == "handled":
-            yield {"type": "result", "ok": True, "disposition": "handled", "answer": "", "events": [], "tool_calls": []}
-            return
+            self._subscribers.add(sub)
+        try:
+            cmd = {"type": "prompt", "message": message}
+            if streaming_behavior in ("steer", "followUp"):
+                cmd["streamingBehavior"] = streaming_behavior
+            accepted = self.send_command(cmd, timeout=20.0)
+            if not accepted.get("ok"):
+                yield {"type": "result", **accepted}
+                return
+            disposition = ((accepted.get("data") or {}).get("disposition")) if isinstance(accepted.get("data"), dict) else None
+            if disposition == "handled":
+                yield {"type": "result", "ok": True, "disposition": "handled", "answer": "", "events": [], "tool_calls": []}
+                return
 
-        deadline = time.monotonic() + float(timeout)
-        collected = []
-        text_parts = []
-        tool_calls = []
-        settled = False
-        error_msg = None
+            deadline = time.monotonic() + float(timeout)
+            collected = []
+            text_parts = []
+            tool_calls = []
+            settled = False
+            error_msg = None
 
-        while time.monotonic() < deadline:
-            with self._events_cond:
-                if cursor >= len(self._events):
-                    rem = max(0.05, min(0.5, deadline - time.monotonic()))
-                    self._events_cond.wait(timeout=rem)
-                batch = self._events[cursor:]
-                cursor = len(self._events)
-            for ev in batch:
+            while time.monotonic() < deadline:
+                rem = max(0.05, min(0.5, deadline - time.monotonic()))
+                try:
+                    ev = sub.get(timeout=rem)
+                except queue.Empty:
+                    continue
                 collected.append(ev)
                 etype = ev.get("type")
                 if etype == "message_update":
@@ -560,35 +567,36 @@ class PiRpcRuntime:
                     error_msg = f"pi 子进程提前退出（exit={ev.get('code')}）"
                     settled = True
                     break
-            if settled:
-                break
 
-        if not settled:
-            self.send_command({"type": "abort"}, timeout=5.0)
+            if not settled:
+                self.send_command({"type": "abort"}, timeout=5.0)
+                yield {
+                    "type": "result",
+                    "ok": False,
+                    "error": {"code": "pi-brain/turn-timeout", "message": f"推理超过 {timeout}s 上限已中止"},
+                    "partial_answer": "".join(text_parts),
+                    "tool_calls": tool_calls,
+                }
+                return
+            if error_msg and not text_parts:
+                yield {
+                    "type": "result",
+                    "ok": False,
+                    "error": {"code": "pi-brain/agent-error", "message": error_msg},
+                    "tool_calls": tool_calls,
+                }
+                return
             yield {
                 "type": "result",
-                "ok": False,
-                "error": {"code": "pi-brain/turn-timeout", "message": f"推理超过 {timeout}s 上限已中止"},
-                "partial_answer": "".join(text_parts),
+                "ok": True,
+                "disposition": disposition or "started",
+                "answer": "".join(text_parts).strip(),
                 "tool_calls": tool_calls,
+                "event_count": len(collected),
             }
-            return
-        if error_msg and not text_parts:
-            yield {
-                "type": "result",
-                "ok": False,
-                "error": {"code": "pi-brain/agent-error", "message": error_msg},
-                "tool_calls": tool_calls,
-            }
-            return
-        yield {
-            "type": "result",
-            "ok": True,
-            "disposition": disposition or "started",
-            "answer": "".join(text_parts).strip(),
-            "tool_calls": tool_calls,
-            "event_count": len(collected),
-        }
+        finally:
+            with self._events_cond:
+                self._subscribers.discard(sub)
 
     def run_turn(self, message: str, *, streaming_behavior: str | None = None, timeout: float = 180.0) -> dict:
         final = None
@@ -1068,8 +1076,9 @@ def build_analysis_prompt(dossier: dict, *, question: str = "") -> str:
     }
     user_note = f"\n用户补充问题：{question}\n" if str(question or "").strip() else ""
     return (
-        "请基于以下由量化平台实时采集的 8 维全量证据包（Evidence Dossier），以「单综合大脑」方式完成综合分析。"
-        "严禁多角色扮演或辩论，严禁编造缺失数据。"
+        "请基于以下刚刚实时采集的完整证据包（Evidence Dossier）完成综合分析。"
+        "严禁编造缺失数据；下方 JSON 已包含本轮全部 8 维最新确定性数据与历史校准摘要，"
+        "无需再重复调用 fetch_dossier 或 list_calibration，请直接产出结论。"
         f"{user_note}\n"
         "请按顺序输出：\n"
         "1. 结论摘要（五档评级：买入/增持/持有/减持/卖出，数据完整度、置信度不得超过 confidence_cap、参考价与失效条件价）；\n"
@@ -1079,8 +1088,8 @@ def build_analysis_prompt(dossier: dict, *, question: str = "") -> str:
         "5. 在文末附一段机器可读 JSON 代码块（```json ... ```），包含字段："
         '{"rating":"Buy|Overweight|Hold|Underweight|Sell","entry_price":number|null,'
         '"invalidation_price":number|null,"invalidation_rule":"string","thesis":"string","risks":["..."]}。\n\n'
-        "全维证据包 JSON：\n```json\n"
-        + json.dumps(compact, ensure_ascii=False, indent=2)
+        "证据包 JSON：\n```json\n"
+        + json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
         + "\n```"
     )
 

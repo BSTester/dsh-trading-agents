@@ -143,6 +143,8 @@ export function useV3(path, params = {}, deps = []) {
   const seqRef = React.useRef(0);
   const controllerRef = React.useRef(null);
   const key = JSON.stringify(params ?? {});
+  const queryKey = `${path}|${key}`;
+  const lastQueryKeyRef = React.useRef(queryKey);
   const run = React.useCallback(
     async (refresh = false) => {
       if (controllerRef.current) {
@@ -152,7 +154,13 @@ export function useV3(path, params = {}, deps = []) {
       controllerRef.current = controller;
       seqRef.current += 1;
       const seq = seqRef.current;
-      setState((prev) => ({ ...prev, loading: true, error: undefined }));
+      const keyChanged = lastQueryKeyRef.current !== queryKey;
+      lastQueryKeyRef.current = queryKey;
+      setState((prev) => ({
+        loading: true,
+        value: keyChanged ? undefined : prev.value,
+        error: undefined,
+      }));
       try {
         const value = await getV3(path, params ?? {}, { refresh, signal: controller.signal });
         if (seqRef.current === seq) setState({ loading: false, value });

@@ -685,7 +685,7 @@ function NoSourceCard() {
         {items.map((item) => (
           <Text key={item.what} style={{ fontSize: 12 }}>
             <Text strong>{item.what}</Text>
-            <Text type="secondary">：{noSourceText(item.what, item.why)}</Text>
+            <Text type="secondary">：无数据源 · {item.why}</Text>
           </Text>
         ))}
       </Space>

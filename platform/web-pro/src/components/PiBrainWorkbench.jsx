@@ -92,6 +92,25 @@ export default function PiBrainWorkbench() {
   const [probedStatus, setProbedStatus] = React.useState(null);
   const [probing, setProbing] = React.useState(false);
 
+  // 挂载后静默探测一次真实渠道就绪态，避免已配置密钥时仍显示「未登录」
+  React.useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    setProbing(true);
+    getV3("brain/pi/status", { check_providers: "true" }, { signal: controller.signal })
+      .then((res) => {
+        if (active && res && res.ok) setProbedStatus(res);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setProbing(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, []);
+
   const [ticker, setTicker] = React.useState(() => marketTicker(market));
   const [depth, setDepth] = React.useState("full");
   const [question, setQuestion] = React.useState("");
@@ -483,8 +502,10 @@ export default function PiBrainWorkbench() {
             <Tag color={st?.installed ? "processing" : "error"}>
               {st?.installed ? `v${st.version || "?"}` : "未安装"}
             </Tag>
-            <Tag color={readyProviders.length > 0 ? "success" : "warning"}>
-              {readyProviders.length > 0 ? `${readyProviders.length} 个渠道就绪` : "未登录"}
+            <Tag color={readyProviders.length > 0 ? "success" : (probing && !probedStatus ? "default" : "warning")}>
+              {readyProviders.length > 0
+                ? `${readyProviders.length} 个渠道就绪`
+                : (probing && !probedStatus ? "探测中…" : "未登录")}
             </Tag>
           </Space>
         }
