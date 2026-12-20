@@ -5,6 +5,7 @@
 //   2. 模式切换审计：GET /api/v3/audit?window=120 的真实条目（操作人 / 来源 IP 如实标注无数据源）
 //   3. 富途授权卡：渠道 / OpenAPI 模式 / Bearer 有效期（真实）+ 凭据表单 + OAuth 2.1+PKCE 面板
 //      （私钥与密钥绝不回显、保存后清空输入）
+//   3b. Pi 登录授权：查看渠道状态、发起登录、完成 OAuth / API Key、退出登录（密钥不回显）
 //   4. 统一授权中心：GET /api/v3/credentials 的真实状态表 + Tushare token 可配置（保存 / 测试 / 清除）
 //   5. 环境变量与密钥来源：settings.env 只显示「是否注入 + 来源」，绝不显示值
 //   6. 授权与审计策略：阈值 2% / 20% / 15%**逐条标注来源**（行业上限有接口字段
@@ -20,6 +21,7 @@ import {
 import { ProCard } from "@ant-design/pro-components";
 import { fmt, getV3, noSourceText, postV3, postWb, useV3 } from "../services/api.js";
 import { useMarket } from "../services/marketContext.jsx";
+import PiAuthPanel from "../components/PiAuthPanel.jsx";
 
 const { Text, Paragraph, Link } = Typography;
 
@@ -905,6 +907,15 @@ export default function SettingsPage() {
             ) : null}
           </div>
         </div>
+      </ProCard>
+
+      {/* 3b. Pi 登录授权 */}
+      <ProCard
+        title="Pi 登录授权"
+        bordered
+        extra={<Text type="secondary" style={{ fontSize: 12 }}>登录成功后 Agent 对话即可使用已授权渠道</Text>}
+      >
+        <PiAuthPanel />
       </ProCard>
 
       {/* 4. 统一授权中心 */}

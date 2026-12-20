@@ -64,6 +64,10 @@ NON_READONLY_PATHS = frozenset({
     "/api/v3/brain/pi/analyze",      # 触发 Pi 单大脑综合分析（只读研究，不触发交易）
     "/api/v3/brain/pi/chat",         # 触发 Pi 单大脑交互对话（只读研究，不触发交易）
     "/api/v3/brain/pi/publish",      # 将 Pi 单大脑分析报告一键发布到工作台研报 store（改服务端状态）
+    "/api/v3/brain/pi/auth/login",   # 发起 Pi 渠道登录（页面人工操作，不回显密钥）
+    "/api/v3/brain/pi/auth/submit",  # 提交授权回调/API Key（只写入登录进程，不回显）
+    "/api/v3/brain/pi/auth/cancel",  # 取消进行中的 Pi 登录
+    "/api/v3/brain/pi/auth/logout",  # 退出某个 Pi 渠道登录
     "/api/v3/paper/order",           # 本地 SQLite 模拟盘下单（港/美/A 股 10 万 CNY 共享资金池）
     "/api/v3/paper/cancel",          # 本地 SQLite 模拟盘撤单
     "/api/v3/paper/config",          # 修改本地模拟盘自动交易开关与风控/滑点参数
@@ -102,6 +106,12 @@ TOOL_DOCS = {
     "/api/v3/brain/pi/analyze": "综合分析：并发采集证据包与冲突矩阵，输出结构化研判与反向证伪。",
     "/api/v3/brain/pi/chat": "交互式研究对话（支持附带标的自动挂载最新证据包、实时引导与中止）。",
     "/api/v3/brain/pi/publish": "将分析正文与来源发布到工作台研报库（供研究页查看与 PDF/MD 导出）。",
+    "/api/v3/brain/pi/auth": "Pi 渠道登录状态与进行中的授权会话（授权链接/设备码/提示；绝不回显密钥或 token）。"
+                             + _READ_NOTE,
+    "/api/v3/brain/pi/auth/login": "发起 Pi 渠道登录。OAuth 返回可点击授权入口；API Key 渠道等待页面提交。不回显密钥。",
+    "/api/v3/brain/pi/auth/submit": "把授权回调地址、授权码或 API Key 提交给进行中的登录进程。响应不回显提交值。",
+    "/api/v3/brain/pi/auth/cancel": "取消当前进行中的 Pi 登录会话。",
+    "/api/v3/brain/pi/auth/logout": "退出指定 Pi 渠道的本地登录凭据。环境变量与 models.json 不受影响。",
     "/api/v3/dossier": "标的证据包（行情/资金/基本面/量化ML/宏观事件/新闻情绪/账户风控/历史校准）并发聚合，"
                        "附带数据覆盖率 coverage 与跨维度冲突矩阵 conflict_matrix。"
                        + _READ_NOTE,
@@ -484,6 +494,16 @@ REQUEST_PARAMS = {
         _p("rating", "str", "评级：Buy/Overweight/Hold/Underweight/Sell 或 BUY/HOLD/SELL/WATCH"),
         _p("report", "str", "研报 Markdown 正文"),
         _p("dossier_id", "str", "关联的 8 维证据包 ID（可选，自动补全来源引用）"),
+    ),
+    "/api/v3/brain/pi/auth/login": (
+        _p("provider", "str", "渠道 ID，如 openai / deepseek / github-copilot", required=True),
+        _p("method", "str", "oauth 或 api_key；缺省按渠道默认形态"),
+    ),
+    "/api/v3/brain/pi/auth/submit": (
+        _p("value", "str", "授权回调地址、授权码、设备码后续输入或 API Key；服务端不回显", required=True),
+    ),
+    "/api/v3/brain/pi/auth/logout": (
+        _p("provider", "str", "要退出登录的渠道 ID", required=True),
     ),
     "/api/v3/paper/order": (
         _p("symbol", "str", "标的代码（SH.600519 / SZ.000001 / HK.00700 / US.AAPL）", required=True),

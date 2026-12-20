@@ -318,6 +318,8 @@ class RouteParityTests(unittest.TestCase):
                           "/api/v3/calibration/record", "/api/v3/calibration/evaluate",
                           "/api/v3/brain/pi/config", "/api/v3/brain/pi/analyze",
                           "/api/v3/brain/pi/chat", "/api/v3/brain/pi/publish",
+                          "/api/v3/brain/pi/auth/login", "/api/v3/brain/pi/auth/submit",
+                          "/api/v3/brain/pi/auth/cancel", "/api/v3/brain/pi/auth/logout",
                           "/api/v3/paper/order", "/api/v3/paper/cancel",
                           "/api/v3/paper/config", "/api/v3/paper/reset",
                           "/api/v3/paper/opportunity", "/api/v3/paper/scan-opportunities"})

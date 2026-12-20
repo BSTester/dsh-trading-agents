@@ -56,7 +56,7 @@ function isComposingEvent(event) {
 
 export default function ChatPage() {
   const { market, label } = useMarket();
-  const piStatus = useV3("brain/pi/status", { check_providers: "false" });
+  const piStatus = useV3("brain/pi/status", { check_providers: "true" });
   const [ticker, setTicker] = React.useState(() => readHashTicker() || marketTicker(market));
   const [attachDossier, setAttachDossier] = React.useState(true);
   const [input, setInput] = React.useState("");
@@ -337,6 +337,15 @@ export default function ChatPage() {
         </Space>
         {piStatus.error ? (
           <Alert style={{ marginTop: 8 }} type="warning" showIcon message={`渠道状态读取失败：${piStatus.error}`} />
+        ) : null}
+        {!piStatus.loading && status && !channelReady ? (
+          <Alert
+            style={{ marginTop: 8 }}
+            type="warning"
+            showIcon
+            message="当前没有已登录的 AI 渠道"
+            description={<span>请先到 <a href="#/settings">接入与授权</a> 完成 Pi 登录，成功后本页即可使用已授权渠道对话。</span>}
+          />
         ) : null}
       </div>
 

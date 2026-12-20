@@ -86,6 +86,8 @@ class ChatSurfaceTests(unittest.TestCase):
             "trade_place", "trade_modify", "trade_cancel", "switch_mode", "plan_execute",
             "v3_oms_sync", "v3_sdk_prompt", "research_tasks_claim", "admin_prune_runs",
             "v3_brain_pi_chat", "v3_calibration_evaluate",
+            "v3_brain_pi_auth_login", "v3_brain_pi_auth_submit",
+            "v3_brain_pi_auth_cancel", "v3_brain_pi_auth_logout",
         ):
             self.assertNotIn(name, allowed, name)
         # /mcp/ro 继续 fail-closed：基础只读件与凭据状态仍不放行

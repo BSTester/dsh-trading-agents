@@ -1135,8 +1135,8 @@ def analyze_with_pi(v3_run, home, payload, *, adapter: BrainAdapter | None = Non
             "brain_ready": False,
             "brain_notice": (
                 "已采集证据包与冲突矩阵；当前尚未登录任何 AI 订阅或配置 API Key，"
-                "请先执行如 `pi auth login openai`（ChatGPT 订阅）或 `pi auth login google-ai-ultra`（Gemini 订阅）"
-                "后即可启用综合研判。"
+                "请先到工作台「接入与授权」页完成 Pi 登录（也可在决策大脑的渠道配置里操作），"
+                "登录成功后即可启用综合研判。"
             ),
             "dossier": dossier,
             "analysis": None,
@@ -1335,4 +1335,58 @@ def register(app, v3_run, home):
                 "ok": False, "error": {"code": "pi-brain/bad-json", "message": str(error)[:200]},
             })
         result = await asyncio.to_thread(publish_pi_report, home, body)
+        return JSONResponse(status_code=200, content=result)
+
+    async def _pi_auth_body(request: Request):
+        try:
+            body = await request.json()
+        except Exception as error:  # noqa: BLE001
+            return None, JSONResponse(status_code=200, content={
+                "ok": False, "error": {"code": "pi-auth/bad-json", "message": str(error)[:200]},
+            })
+        if not isinstance(body, dict):
+            return None, JSONResponse(status_code=200, content={
+                "ok": False, "error": {"code": "pi-auth/bad-json", "message": "请求体必须是 JSON 对象"},
+            })
+        return body, None
+
+    @app.get("/api/v3/brain/pi/auth")
+    async def v3_brain_pi_auth(check_providers: bool = True):
+        from server.pi_auth import get_manager
+        result = await asyncio.to_thread(get_manager(home).status, check_providers=check_providers)
+        return JSONResponse(status_code=200, content=result)
+
+    @app.post("/api/v3/brain/pi/auth/login")
+    async def v3_brain_pi_auth_login(request: Request):
+        from server.pi_auth import get_manager
+        body, error = await _pi_auth_body(request)
+        if error is not None:
+            return error
+        result = await asyncio.to_thread(
+            get_manager(home).start_login, body.get("provider"), body.get("method"))
+        return JSONResponse(status_code=200, content=result)
+
+    @app.post("/api/v3/brain/pi/auth/submit")
+    async def v3_brain_pi_auth_submit(request: Request):
+        from server.pi_auth import get_manager
+        body, error = await _pi_auth_body(request)
+        if error is not None:
+            return error
+        # 提交值只写入伪终端，响应里绝不回显。
+        result = await asyncio.to_thread(get_manager(home).submit, body.get("value"))
+        return JSONResponse(status_code=200, content=result)
+
+    @app.post("/api/v3/brain/pi/auth/cancel")
+    async def v3_brain_pi_auth_cancel():
+        from server.pi_auth import get_manager
+        result = await asyncio.to_thread(get_manager(home).cancel)
+        return JSONResponse(status_code=200, content=result)
+
+    @app.post("/api/v3/brain/pi/auth/logout")
+    async def v3_brain_pi_auth_logout(request: Request):
+        from server.pi_auth import get_manager
+        body, error = await _pi_auth_body(request)
+        if error is not None:
+            return error
+        result = await asyncio.to_thread(get_manager(home).logout, body.get("provider"))
         return JSONResponse(status_code=200, content=result)

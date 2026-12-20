@@ -5,7 +5,6 @@ import {
   Alert,
   App,
   AutoComplete,
-  Badge,
   Button,
   Checkbox,
   Col,
@@ -29,6 +28,7 @@ import { ProCard } from "@ant-design/pro-components";
 import { fmt, getV3, noSourceText, postV3, useV3 } from "../services/api.js";
 import { useMarket, marketTicker } from "../services/marketContext.jsx";
 import { Markdown } from "../lib/markdown.jsx";
+import PiAuthPanel from "./PiAuthPanel.jsx";
 
 const { Text, Paragraph } = Typography;
 const MONO = { fontVariantNumeric: "tabular-nums" };
@@ -181,7 +181,7 @@ export default function PiBrainWorkbench() {
         if (opts.length > 0) {
           message.success(`已拉取 ${opts.length} 个可用模型`);
         } else {
-          message.info("当前尚未登录任何 AI 订阅或 API（可用模型 0 个），请先在终端执行下方登录命令如 pi auth login openai");
+          message.info("当前尚未登录任何 AI 订阅或 API（可用模型 0 个），请先在下方渠道配置完成登录");
         }
       } else {
         message.warning(res?.error?.message || "拉取模型列表失败");
@@ -316,17 +316,6 @@ export default function PiBrainWorkbench() {
       message.error(String(err.message || err));
     } finally {
       setBusyMode(null);
-    }
-  };
-
-  const handleCopyCmd = (cmd) => {
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(cmd).catch(() => {});
-      }
-      message.success(`已复制命令：${cmd}`);
-    } catch {
-      message.info(cmd);
     }
   };
 
@@ -475,45 +464,11 @@ export default function PiBrainWorkbench() {
                         保存配置
                       </Button>
                     </Space>
-                    <Table
-                      size="small"
-                      rowKey="id"
-                      pagination={false}
-                      dataSource={providers}
-                      columns={[
-                        { title: "Provider", dataIndex: "id", width: 140, render: (v) => <Text code>{v}</Text> },
-                        { title: "渠道说明", dataIndex: "label" },
-                        {
-                          title: "鉴权形态",
-                          dataIndex: "auth_type",
-                          width: 130,
-                          render: (v) => <Tag>{v === "subscription" ? "账号订阅" : v === "subscription_or_api" ? "订阅 / API" : v === "local" ? "本机免密" : "API Key"}</Tag>,
-                        },
-                        {
-                          title: "就绪状态",
-                          dataIndex: "status",
-                          width: 110,
-                          render: (v, row) => (
-                            <Badge
-                              status={row.ready ? "success" : v === "unchecked" ? "default" : "warning"}
-                              text={row.ready ? "已就绪" : v === "unchecked" ? "待探测" : "未登录"}
-                            />
-                          ),
-                        },
-                        {
-                          title: "登录命令",
-                          dataIndex: "login_cmd",
-                          width: 260,
-                          render: (cmd) => (
-                            <Space size={6}>
-                              <Text code style={{ fontSize: 11 }}>{cmd}</Text>
-                              <Typography.Link style={{ fontSize: 11 }} onClick={() => handleCopyCmd(cmd)}>
-                                复制
-                              </Typography.Link>
-                            </Space>
-                          ),
-                        },
-                      ]}
+                    <PiAuthPanel
+                      compact
+                      onChanged={() => {
+                        handleProbeProviders();
+                      }}
                     />
                   </Space>
                 ),

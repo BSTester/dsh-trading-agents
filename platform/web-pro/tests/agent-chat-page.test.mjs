@@ -33,6 +33,7 @@ test("chat.jsx：全视口布局、SSE 对话、Markdown 渲染与防重入", ()
   assert.ok(chat.includes("readHashTicker"), "未读取 #/chat?ticker= 上下文");
   assert.ok(chat.includes("本地模拟盘"), "对话页未说明可执行本地模拟盘操作");
   assert.ok(chat.includes("凭据只显示状态"), "对话页未说明凭据只暴露状态");
+  assert.ok(chat.includes('check_providers: "true"'), "对话页未探测真实渠道登录状态");
   assert.ok(!chat.includes("dangerouslySetInnerHTML"), "chat.jsx 不得拼接 HTML");
 });
 
