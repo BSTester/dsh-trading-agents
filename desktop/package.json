@@ -2,13 +2,14 @@
   "name": "dsh-quant-desktop",
   "version": "1.0.0",
   "description": "单大脑全维量化投研与交易桌面端（Electron + 本地 FastAPI 工作台 + Pi 单大脑）",
+  "author": "Quant Brain Workbench",
   "main": "main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
     "dist:mac": "electron-builder --mac",
     "dist:win": "electron-builder --win",
-    "dist:dir": "electron-builder --dir"
+    "dist:dir": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --dir"
   },
   "dependencies": {},
   "devDependencies": {
@@ -33,12 +34,16 @@
         "filter": [
           "server/**",
           "web-pro/dist/**",
-          "pi-brain/**"
+          "pi-brain/**",
+          "requirements.txt",
+          "!**/__pycache__/**",
+          "!**/*.pyc"
         ]
       }
     ],
     "mac": {
       "category": "public.app-category.finance",
+      "identity": null,
       "target": [
         "dmg",
         "zip"

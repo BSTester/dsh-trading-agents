@@ -4,6 +4,7 @@ import React from "react";
 import {
   Alert,
   App,
+  AutoComplete,
   Badge,
   Button,
   Checkbox,
@@ -96,9 +97,13 @@ export default function PiBrainWorkbench() {
   const [question, setQuestion] = React.useState("");
   const [recordCal, setRecordCal] = React.useState(false);
 
-  const [busyMode, setBusyMode] = React.useState(null); // "dossier" | "analyze" | "chat" | "config" | "eval"
+  const [busyMode, setBusyMode] = React.useState(null); // "dossier" | "analyze" | "chat" | "config" | "eval" | "publish" | "models"
   const [activeDossier, setActiveDossier] = React.useState(null);
   const [analysisResult, setAnalysisResult] = React.useState(null);
+  const [publishedReport, setPublishedReport] = React.useState(null);
+  const [publishRating, setPublishRating] = React.useState("Hold");
+
+  const [modelOptions, setModelOptions] = React.useState([]);
 
   const [chatInput, setChatInput] = React.useState("");
   const [attachDossier, setAttachDossier] = React.useState(true);
@@ -143,6 +148,62 @@ export default function PiBrainWorkbench() {
       message.error(String(err.message || err));
     } finally {
       setProbing(false);
+    }
+  };
+
+  const handleLoadModels = async () => {
+    setBusyMode("models");
+    try {
+      const res = await getV3("brain/pi/models", {}, { refresh: true });
+      if (res && res.ok && Array.isArray(res.models)) {
+        const opts = res.models.map((m) => {
+          const id = typeof m === "string" ? m : (m.id || m.model || "");
+          const prov = typeof m === "object" && m.provider ? `${m.provider} / ` : "";
+          const labelText = typeof m === "object" && m.name && m.name !== id ? `${prov}${id} (${m.name})` : `${prov}${id}`;
+          return { value: id, label: labelText, provider: typeof m === "object" ? m.provider : "" };
+        }).filter((o) => o.value);
+        setModelOptions(opts);
+        if (opts.length > 0) {
+          message.success(`已拉取 ${opts.length} 个可用模型`);
+        } else {
+          message.info("当前尚未登录任何 AI 订阅或 API（可用模型 0 个），请先在终端执行下方登录命令如 pi auth login openai");
+        }
+      } else {
+        message.warning(res?.error?.message || "拉取模型列表失败");
+      }
+    } catch (err) {
+      message.error(String(err.message || err));
+    } finally {
+      setBusyMode(null);
+    }
+  };
+
+  const handlePublishReport = async () => {
+    const md = analysisResult?.analysis?.markdown || "";
+    const targetTicker = activeDossier?.ticker || ticker.trim();
+    if (!md.trim() || !targetTicker) {
+      message.warning("需先产出单大脑分析正文后才能发布为正式研报");
+      return;
+    }
+    setBusyMode("publish");
+    try {
+      const chosenRating = analysisResult?.structured_decision?.rating || publishRating || "Hold";
+      const res = await postV3("brain/pi/publish", {
+        ticker: targetTicker,
+        rating: chosenRating,
+        report: md,
+        dossier_id: activeDossier?.dossier_id || undefined,
+      });
+      if (res && res.ok) {
+        setPublishedReport(res);
+        message.success(`已发布 ${targetTicker} 正式研报到研究报告页`);
+      } else {
+        message.error(res?.error?.message || "发布研报失败");
+      }
+    } catch (err) {
+      message.error(String(err.message || err));
+    } finally {
+      setBusyMode(null);
     }
   };
 
@@ -205,6 +266,10 @@ export default function PiBrainWorkbench() {
       if (res && res.ok) {
         if (res.dossier) setActiveDossier(res.dossier);
         setAnalysisResult(res);
+        setPublishedReport(null);
+        if (res.structured_decision?.rating) {
+          setPublishRating(res.structured_decision.rating);
+        }
         dossiers.refresh();
         calibration.refresh();
         if (res.brain_ready && res.mode === "full_synthesis") {
@@ -226,30 +291,100 @@ export default function PiBrainWorkbench() {
     const text = chatInput.trim();
     if (!text) return;
     setBusyMode("chat");
-    setChatHistory((prev) => [...prev, { role: "user", text, at: new Date().toISOString() }]);
+    const msgId = `msg-${Date.now()}`;
+    setChatHistory((prev) => [
+      ...prev,
+      { id: `${msgId}-u`, role: "user", text, at: new Date().toISOString() },
+      { id: `${msgId}-a`, role: "assistant", text: "", tools: [], streaming: true, at: new Date().toISOString() },
+    ]);
     setChatInput("");
+    const patchAssistant = (updater) => {
+      setChatHistory((prev) => prev.map((row) => (row.id === `${msgId}-a` ? updater(row) : row)));
+    };
     try {
-      const res = await postV3("brain/pi/chat", {
-        message: text,
-        ticker: attachDossier ? ticker.trim() || undefined : undefined,
-        depth: "quick",
+      const resp = await fetch("/api/v3/brain/pi/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+        body: JSON.stringify({
+          message: text,
+          ticker: attachDossier ? ticker.trim() || undefined : undefined,
+          depth: "quick",
+          stream: true,
+        }),
       });
-      if (res && res.ok) {
-        setChatHistory((prev) => [
-          ...prev,
-          { role: "assistant", text: res.answer || "（无文本回复）", at: res.as_of || new Date().toISOString() },
-        ]);
-      } else {
-        setChatHistory((prev) => [
-          ...prev,
-          { role: "error", text: res?.error?.message || "对话调用失败", at: new Date().toISOString() },
-        ]);
+      const ct = resp.headers.get("content-type") || "";
+      if (!resp.ok || !ct.includes("text/event-stream") || !resp.body) {
+        const res = await resp.json().catch(() => ({ ok: false, error: { message: `HTTP ${resp.status}` } }));
+        patchAssistant((row) => ({
+          ...row,
+          role: res && res.ok ? "assistant" : "error",
+          text: res && res.ok ? (res.answer || "（无文本回复）") : (res?.error?.message || "对话调用失败"),
+          streaming: false,
+        }));
+        return;
       }
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let buf = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const parts = buf.split("\n\n");
+        buf = parts.pop() || "";
+        for (const chunk of parts) {
+          for (const line of chunk.split("\n")) {
+            if (!line.startsWith("data:")) continue;
+            const raw = line.slice(5).trim();
+            if (!raw) continue;
+            let ev = null;
+            try {
+              ev = JSON.parse(raw);
+            } catch {
+              continue;
+            }
+            if (ev.type === "text_delta" && typeof ev.delta === "string") {
+              patchAssistant((row) => ({ ...row, text: row.text + ev.delta }));
+            } else if (ev.type === "tool_start" && ev.tool) {
+              patchAssistant((row) => ({
+                ...row,
+                tools: [...(row.tools || []), { name: ev.tool, id: ev.toolCallId, done: false }],
+              }));
+            } else if (ev.type === "tool_end" && ev.toolCallId) {
+              patchAssistant((row) => ({
+                ...row,
+                tools: (row.tools || []).map((t) =>
+                  t.id === ev.toolCallId ? { ...t, done: true, isError: Boolean(ev.isError) } : t
+                ),
+              }));
+            } else if (ev.type === "result") {
+              if (ev.ok) {
+                patchAssistant((row) => ({
+                  ...row,
+                  text: row.text || ev.answer || "（无文本回复）",
+                  streaming: false,
+                }));
+              } else {
+                patchAssistant((row) => ({
+                  ...row,
+                  role: "error",
+                  text: ev.error?.message || "对话调用失败",
+                  streaming: false,
+                }));
+              }
+            }
+          }
+        }
+      }
+      patchAssistant((row) => (row.streaming ? { ...row, streaming: false } : row));
     } catch (err) {
-      setChatHistory((prev) => [
-        ...prev,
-        { role: "error", text: String(err.message || err), at: new Date().toISOString() },
-      ]);
+      patchAssistant((row) => ({
+        ...row,
+        role: "error",
+        text: String(err.message || err),
+        streaming: false,
+      }));
     } finally {
       setBusyMode(null);
     }
@@ -407,13 +542,27 @@ export default function PiBrainWorkbench() {
                         onChange={(v) => setCfgDraft((p) => ({ ...(p || {}), provider: v || "" }))}
                         options={providers.map((p) => ({ value: p.id, label: `${p.id} · ${p.label.slice(0, 14)}` }))}
                       />
-                      <Input
+                      <AutoComplete
                         size="small"
-                        style={{ width: 180 }}
-                        placeholder="模型 ID（留空用默认）"
+                        style={{ width: 220 }}
+                        placeholder="模型 ID（可点右侧加载）"
                         value={cfgDraft?.model || ""}
-                        onChange={(e) => setCfgDraft((p) => ({ ...(p || {}), model: e.target.value }))}
+                        options={modelOptions}
+                        filterOption={(input, opt) =>
+                          String(opt?.label || opt?.value || "").toLowerCase().includes(String(input || "").toLowerCase())
+                        }
+                        onChange={(v) => setCfgDraft((p) => ({ ...(p || {}), model: v || "" }))}
+                        onSelect={(v, opt) =>
+                          setCfgDraft((p) => ({
+                            ...(p || {}),
+                            model: v,
+                            provider: opt?.provider || p?.provider || "",
+                          }))
+                        }
                       />
+                      <Button size="small" loading={busyMode === "models"} onClick={handleLoadModels}>
+                        加载可用模型
+                      </Button>
                       <Select
                         size="small"
                         style={{ width: 160 }}
@@ -501,6 +650,7 @@ export default function PiBrainWorkbench() {
                   </Text>
                   <Progress
                     percent={Math.round((cov.score || 0) * 100)}
+                    format={(pct) => `${pct}%`}
                     status={cov.score >= 0.75 ? "success" : cov.score >= 0.5 ? "normal" : "exception"}
                     size="small"
                   />
@@ -561,15 +711,50 @@ export default function PiBrainWorkbench() {
           bordered
           title="Pi 单大脑综合研判与反向证伪"
           extra={
-            <Tag color={analysisResult.brain_ready ? "success" : "warning"}>
-              {analysisResult.mode === "full_synthesis"
-                ? "完整综合研判"
-                : analysisResult.mode === "dossier_only"
-                  ? "仅确定性证据包（待登录 AI）"
-                  : "推理异常"}
-            </Tag>
+            <Space size={8} wrap>
+              {analysisResult.analysis && analysisResult.analysis.markdown ? (
+                <>
+                  <Select
+                    size="small"
+                    style={{ width: 105 }}
+                    value={publishRating}
+                    onChange={setPublishRating}
+                    options={Object.entries(RATING_CN).map(([k, v]) => ({ value: k, label: `${v} (${k})` }))}
+                  />
+                  <Button
+                    size="small"
+                    type="primary"
+                    loading={busyMode === "publish"}
+                    onClick={handlePublishReport}
+                  >
+                    发布到研究报告页
+                  </Button>
+                </>
+              ) : null}
+              <Tag color={analysisResult.brain_ready ? "success" : "warning"}>
+                {analysisResult.mode === "full_synthesis"
+                  ? "完整综合研判"
+                  : analysisResult.mode === "dossier_only"
+                    ? "仅确定性证据包（待登录 AI）"
+                    : "推理异常"}
+              </Tag>
+            </Space>
           }
         >
+          {publishedReport && publishedReport.ok ? (
+            <Alert
+              type="success"
+              showIcon
+              style={{ marginBottom: 10 }}
+              message={`已落库为正式研报（ID：${publishedReport.report?.id}）`}
+              description={
+                <Space size={12} wrap>
+                  <Typography.Link href={publishedReport.research_url || "#/research"}>前往研究报告页查看</Typography.Link>
+                  <Typography.Link href={publishedReport.pdf_url} target="_blank">导出 PDF</Typography.Link>
+                </Space>
+              }
+            />
+          ) : null}
           {analysisResult.brain_notice ? (
             <Alert type="warning" showIcon message="当前尚未登录 AI 订阅 / API Key" description={analysisResult.brain_notice} />
           ) : null}
@@ -635,11 +820,20 @@ export default function PiBrainWorkbench() {
               ) : (
                 <div style={{ maxHeight: 260, overflowY: "auto", paddingRight: 4 }}>
                   {chatHistory.map((item, idx) => (
-                    <div key={idx} style={{ marginBottom: 8 }}>
-                      <Tag color={item.role === "user" ? "blue" : item.role === "error" ? "error" : "green"}>
-                        {item.role === "user" ? "我" : item.role === "error" ? "错误" : "Pi 单大脑"}
-                      </Tag>
-                      <Text style={{ fontSize: 12.5, whiteSpace: "pre-wrap" }}>{item.text}</Text>
+                    <div key={item.id || idx} style={{ marginBottom: 8 }}>
+                      <Space size={4} wrap style={{ marginBottom: 2 }}>
+                        <Tag color={item.role === "user" ? "blue" : item.role === "error" ? "error" : "green"}>
+                          {item.role === "user" ? "我" : item.role === "error" ? "错误" : item.streaming ? "Pi 单大脑（流式生成中…）" : "Pi 单大脑"}
+                        </Tag>
+                        {(item.tools || []).map((t, tidx) => (
+                          <Tag key={t.id || tidx} color={t.isError ? "error" : t.done ? "cyan" : "processing"}>
+                            {t.done ? "✓" : "…"} {t.name}
+                          </Tag>
+                        ))}
+                      </Space>
+                      <div>
+                        <Text style={{ fontSize: 12.5, whiteSpace: "pre-wrap" }}>{item.text || (item.streaming ? "正在接收流式输出…" : "")}</Text>
+                      </div>
                     </div>
                   ))}
                 </div>

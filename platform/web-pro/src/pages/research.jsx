@@ -9,9 +9,9 @@
 // 数据：GET /api/v3/research（工作台快照：runs/reports/previews/activity）
 //      GET /api/v3/research/tasks（值勤队列，HTTP-only 读端点）
 import React from "react";
-import { Alert, Badge, Button, Col, DatePicker, Descriptions, Empty, Input, Row, Select, Space, Table, Tag, Tooltip, Typography } from "antd";
+import { Alert, Badge, Button, Col, DatePicker, Descriptions, Drawer, Empty, Input, Progress, Row, Select, Space, Table, Tag, Tooltip, Typography } from "antd";
 import { ProCard } from "@ant-design/pro-components";
-import { fmt, noSourceText, useV3 } from "../services/api.js";
+import { fmt, getV3, noSourceText, useV3 } from "../services/api.js";
 import { STAT, statNotes, statState, statText } from "../lib/stat-core.js";
 import { MarketNote, envelopeError, marketLabel, tickerMarket, useMarket } from "../services/marketContext.jsx";
 import { Markdown } from "../lib/markdown.jsx";
@@ -70,6 +70,21 @@ export default function ResearchPage() {
   const tasks = useV3("research/tasks", { market });
   const dossiers = useV3("dossiers", { market, limit: 20 }, [market]);
   const dossierRows = Array.isArray(dossiers.value?.items) ? dossiers.value.items : [];
+  const [dossierDrawer, setDossierDrawer] = React.useState({ open: false, loading: false, data: null, error: null });
+  const openDossierDetail = async (dossierId) => {
+    if (!dossierId) return;
+    setDossierDrawer({ open: true, loading: true, data: null, error: null });
+    try {
+      const res = await getV3("dossiers/detail", { id: dossierId }, { refresh: true });
+      if (res && res.ok && res.dossier) {
+        setDossierDrawer({ open: true, loading: false, data: res.dossier, error: null });
+      } else {
+        setDossierDrawer({ open: true, loading: false, data: null, error: res?.error?.message || "加载证据包详情失败" });
+      }
+    } catch (err) {
+      setDossierDrawer({ open: true, loading: false, data: null, error: String(err.message || err) });
+    }
+  };
   const [selectedId, setSelectedId] = React.useState(null);
   // 筛选：标的 / 评级 / 时间范围 / 关键词（只作用于列表与导出目标，不改动后端数据）
   const [filters, setFilters] = React.useState({ ticker: null, rating: null, range: null, keyword: "" });
@@ -371,6 +386,7 @@ export default function ResearchPage() {
         extra={<Typography.Link onClick={() => dossiers.refresh()}>刷新</Typography.Link>}>
         <Table size="small" rowKey={(row) => row.dossier_id} loading={dossiers.loading} dataSource={dossierRows} pagination={{ pageSize: 6 }}
           locale={{ emptyText: `${marketLabel(market)} 尚无已落盘证据包（可在「决策大脑」页一键采集）` }}
+          onRow={(row) => ({ onClick: () => openDossierDetail(row.dossier_id), style: { cursor: "pointer" } })}
           columns={[
             { title: "证据包 ID", dataIndex: "dossier_id", width: 210, render: (v) => <Text code>{v}</Text> },
             { title: "标的", dataIndex: "ticker", width: 110, render: (v) => <Text strong>{v}</Text> },
@@ -379,9 +395,83 @@ export default function ResearchPage() {
             { title: "冲突预警", dataIndex: "conflict_count", width: 95, render: (v) => <Tag color={v > 0 ? "warning" : "success"}>{v ?? 0} 条</Tag> },
             { title: "as_of", dataIndex: "as_of", width: 110 },
             { title: "采集时间", dataIndex: "created_at", width: 165, render: (v) => fmt.stamp(v) },
+            {
+              title: "操作",
+              width: 90,
+              render: (_, row) => (
+                <Button size="small" type="link" onClick={(e) => { e.stopPropagation(); openDossierDetail(row.dossier_id); }}>
+                  查看详情
+                </Button>
+              ),
+            },
           ]} />
         <MarketNote source={`GET /api/v3/dossiers?market=${market}`} extra={`${dossierRows.length} 条`} style={{ display: "block", marginTop: 4 }} />
       </ProCard>
+
+      <Drawer
+        width={820}
+        open={dossierDrawer.open}
+        onClose={() => setDossierDrawer({ open: false, loading: false, data: null, error: null })}
+        title={dossierDrawer.data ? `8 维全量证据包 · ${dossierDrawer.data.ticker} (${dossierDrawer.data.dossier_id})` : "8 维全量证据包详情"}
+      >
+        {dossierDrawer.loading ? (
+          <Text type="secondary">正在加载完整 8 维证据包…</Text>
+        ) : dossierDrawer.error ? (
+          <Alert type="error" showIcon message={dossierDrawer.error} />
+        ) : dossierDrawer.data ? (
+          <Space direction="vertical" size={12} style={{ width: "100%" }}>
+            <Descriptions size="small" bordered column={3}>
+              <Descriptions.Item label="标的"><Text strong>{dossierDrawer.data.ticker}</Text></Descriptions.Item>
+              <Descriptions.Item label="市场">{fmt.dash(dossierDrawer.data.market)}</Descriptions.Item>
+              <Descriptions.Item label="深度">{fmt.dash(dossierDrawer.data.depth)}</Descriptions.Item>
+              <Descriptions.Item label="as_of">{fmt.dash(dossierDrawer.data.as_of)}</Descriptions.Item>
+              <Descriptions.Item label="置信上限">
+                <Tag color={dossierDrawer.data.coverage?.confidence_cap === "high" ? "success" : dossierDrawer.data.coverage?.confidence_cap === "medium" ? "warning" : "error"}>
+                  {fmt.dash(dossierDrawer.data.coverage?.confidence_cap)}
+                </Tag>
+              </Descriptions.Item>
+              <Descriptions.Item label="采集耗时">{fmt.num(dossierDrawer.data.elapsed_ms, 0)} ms</Descriptions.Item>
+            </Descriptions>
+            <div>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                数据完整度（完整 {dossierDrawer.data.coverage?.ok ?? 0} · 降级 {dossierDrawer.data.coverage?.degraded ?? 0} · 缺失 {dossierDrawer.data.coverage?.missing ?? 0} / 共 {dossierDrawer.data.coverage?.total ?? 8} 维）
+              </Text>
+              <Progress percent={Math.round((dossierDrawer.data.coverage?.score || 0) * 100)} size="small" />
+            </div>
+            {(dossierDrawer.data.conflict_matrix || []).length > 0 ? (
+              <Space direction="vertical" size={6} style={{ width: "100%" }}>
+                {dossierDrawer.data.conflict_matrix.map((c) => (
+                  <Alert
+                    key={c.id}
+                    type={c.severity === "high" ? "error" : c.severity === "warn" ? "warning" : "info"}
+                    showIcon
+                    message={c.title}
+                    description={<Text style={{ fontSize: 12 }}>{c.detail}</Text>}
+                  />
+                ))}
+              </Space>
+            ) : (
+              <Alert type="success" showIcon message="跨维度冲突矩阵：未检测到显著冲突" />
+            )}
+            <Row gutter={[10, 10]}>
+              {Object.entries(dossierDrawer.data.dimensions || {}).map(([key, dim]) => (
+                <Col key={key} xs={24} md={12}>
+                  <ProCard
+                    size="small"
+                    bordered
+                    title={<Text code>{key}</Text>}
+                    extra={<Tag color={dim?.status === "ok" ? "success" : dim?.status === "degraded" ? "warning" : "error"}>{dim?.status || "missing"}</Tag>}
+                  >
+                    <div style={{ fontSize: 12, marginBottom: 6 }}>{dim?.summary || dim?.error?.message || "无摘要"}</div>
+                    <Text type="secondary" style={{ fontSize: 11, display: "block" }}>来源：{fmt.dash(dim?.source)}</Text>
+                    <Text type="secondary" style={{ fontSize: 11, display: "block" }}>as_of：{fmt.dash(dim?.as_of)} · {fmt.num(dim?.ms, 0)} ms</Text>
+                  </ProCard>
+                </Col>
+              ))}
+            </Row>
+          </Space>
+        ) : null}
+      </Drawer>
 
       <ProCard title="值勤研究队列（daily_brief / factor_patrol / mining_round）" bordered
         extra={<Text type="secondary" style={{ fontSize: 11 }}>消费入口：install/research-duty.timer → dsh --profile headless</Text>}>
