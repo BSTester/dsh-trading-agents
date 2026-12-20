@@ -798,9 +798,10 @@ def create_app(home=None, dist=None, config=None, analytics=None, series=None, c
         _app.state.scheduler.start()
         try:
             await _app.state.push.start()
-            # 两个 MCP 端点各自的 session manager 都要在 lifespan 里启动（/mcp 与 /mcp/ro）。
+            # 三个 MCP 端点各自的 session manager 都要在 lifespan 里启动（/mcp、/mcp/ro、/mcp/chat）。
             async with mcp_app.router.lifespan_context(mcp_app), \
-                    mcp_ro_app.router.lifespan_context(mcp_ro_app):
+                    mcp_ro_app.router.lifespan_context(mcp_ro_app), \
+                    mcp_chat_app.router.lifespan_context(mcp_chat_app):
                 yield
         finally:
             await _app.state.push.stop()
@@ -1169,6 +1170,18 @@ def create_app(home=None, dist=None, config=None, analytics=None, series=None, c
     app.state.mcp_ro_discovery = mcp_discovery.register_readonly(
         mcp_ro_server, bound_tools, v3_bridge, ro_annotations)
 
+    # /mcp/chat：Pi Agent 对话面。同一实现、同一目录；call_tool 放行工作台全部只读数据
+    # （含此前 /mcp/ro 因无 annotations 拒绝的基础只读件，以及 v3_credentials 状态）
+    # 与用户确认的本地模拟盘操作。/mcp/ro 继续给研究 profile 做只读闸门。
+    mcp_chat_server = MCPServer(name=f"{mcp_tools.SERVER_NAME}-chat",
+                                version=mcp_tools.SERVER_VERSION)
+    mcp_chat_app = mcp_chat_server.streamable_http_app(
+        streamable_http_path=mcp_discovery.CHAT_SURFACE_PATH, json_response=True)
+    app.state.mcp_chat = mcp_chat_server
+    app.state.mcp_chat_app = mcp_chat_app
+    app.state.mcp_chat_discovery = mcp_discovery.register_chat(
+        mcp_chat_server, bound_tools, v3_bridge, ro_annotations)
+
     # /mcp：MCP streamable-http 端点（规格 §3.6，SDK 挂载）。
     # 有意差异 10：不用 ``app.mount("/mcp", mcp_app)``——Starlette 的 Mount 只匹配
     # ``/mcp/...``，裸 ``/mcp`` 会由 redirect_slashes 变成 307 跳转；MCP 客户端（含
@@ -1180,6 +1193,7 @@ def create_app(home=None, dist=None, config=None, analytics=None, series=None, c
     # 端点，不是 ``/api/v3/*`` 路由，路由⇄工具双射的推导式不受影响。
     app.router.routes.extend(mcp_app.routes)
     app.router.routes.extend(mcp_ro_app.routes)
+    app.router.routes.extend(mcp_chat_app.routes)
 
     @app.get("/{path:path}")
     async def static_files(path: str):

@@ -183,9 +183,10 @@ class PiBrainUnitTests(unittest.TestCase):
         import json as _json
         data = _json.loads(raw)
         self.assertIn("custom-server", data["mcpServers"])
-        self.assertEqual(data["mcpServers"]["quant-platform-ro"]["url"], "http://127.0.0.1:8397/mcp/ro")
+        self.assertNotIn("quant-platform-ro", data["mcpServers"])
+        self.assertEqual(data["mcpServers"]["quant-platform-chat"]["url"], "http://127.0.0.1:8397/mcp/chat")
         self.assertEqual(
-            data["mcpServers"]["quant-platform-ro"]["headers"]["Authorization"],
+            data["mcpServers"]["quant-platform-chat"]["headers"]["Authorization"],
             "Bearer ${QUANT_WORKBENCH_TOKEN}",
         )
 

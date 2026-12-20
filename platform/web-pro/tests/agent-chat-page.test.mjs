@@ -31,6 +31,8 @@ test("chat.jsx：全视口布局、SSE 对话、Markdown 渲染与防重入", ()
   assert.ok(chat.includes("isComposing"), "Enter 发送未做 IME 组合态保护");
   assert.ok(chat.includes("if (!text || busy) return"), "缺少发送防重入");
   assert.ok(chat.includes("readHashTicker"), "未读取 #/chat?ticker= 上下文");
+  assert.ok(chat.includes("本地模拟盘"), "对话页未说明可执行本地模拟盘操作");
+  assert.ok(chat.includes("凭据只显示状态"), "对话页未说明凭据只暴露状态");
   assert.ok(!chat.includes("dangerouslySetInnerHTML"), "chat.jsx 不得拼接 HTML");
 });
 

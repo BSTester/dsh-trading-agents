@@ -476,6 +476,9 @@ class ReadonlySurfaceParityTests(unittest.TestCase):
             ro_routes = [route for route in app.routes
                          if getattr(route, "path", "") == "/mcp/ro"]
             self.assertEqual(len(ro_routes), 1)
+            chat_routes = [route for route in app.routes
+                           if getattr(route, "path", "") == "/mcp/chat"]
+            self.assertEqual(len(chat_routes), 1)
             route_paths = sorted({route.path for route in app.routes
                                   if getattr(route, "path", "").startswith("/api/v3/")})
             # 同一个推导式照常成立（本模块第 1 层的那套断言，一字未改）
@@ -487,6 +490,7 @@ class ReadonlySurfaceParityTests(unittest.TestCase):
             expected = list(mcp_discovery.DIRECT_KEEP) + list(mcp_discovery.PROXY_NAMES)
             self.assertEqual(registered_names(app.state.mcp), expected)
             self.assertEqual(registered_names(app.state.mcp_ro), expected)
+            self.assertEqual(registered_names(app.state.mcp_chat), expected)
             # 只读面的目录与 /mcp 面目录是同一份（同一实现、同一目录）
             self.assertEqual(set(app.state.mcp_ro_discovery.catalog),
                              set(app.state.mcp_discovery.catalog))

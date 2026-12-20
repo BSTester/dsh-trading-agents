@@ -355,6 +355,9 @@ export default function ChatPage() {
             <Text type="secondary" style={{ fontSize: 12 }}>
               当前标的 {ticker || marketTicker(market)} · 渠道 {channelReady ? "就绪" : "未就绪"} · 历史消息保存在本机浏览器
             </Text>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              对话可读取工作台全部数据（凭据只显示状态），并可执行本地模拟盘下单、撤单与自动交易开关；富途实盘与实盘模式仍不可用。
+            </Text>
           </Space>
         ) : (
           <Space direction="vertical" size={12} style={{ width: "100%" }}>
