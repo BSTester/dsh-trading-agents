@@ -30,13 +30,15 @@ test("P0-3 settings.jsx：数据源链路首屏走缓存快返，仅手动触发
   assert.ok(!src.includes("function useReadV3"), "仍残留局部 useReadV3");
 });
 
-test("P0-4 api.js & PiBrainWorkbench.jsx：SSE 对话走统一 streamV3 鉴权 helper", () => {
+test("P0-4 api.js & pages/chat.jsx：SSE 对话走统一 streamV3 鉴权 helper", () => {
   const api = read("services/api.js");
+  const chat = read("pages/chat.jsx");
   const pi = read("components/PiBrainWorkbench.jsx");
   assert.ok(api.includes("export function authHeaders"), "api.js 未导出 authHeaders");
   assert.ok(api.includes("export async function streamV3"), "api.js 未导出 streamV3");
-  assert.ok(pi.includes('streamV3('), "PiBrainWorkbench.jsx 未使用 streamV3");
-  assert.ok(!pi.includes('fetch("/api/v3/brain/pi/chat"'), "PiBrainWorkbench.jsx 仍裸调 fetch 缺少 Bearer 鉴权头");
+  assert.ok(chat.includes("streamV3("), "chat.jsx 未使用 streamV3");
+  assert.ok(!chat.includes('fetch("/api/v3/brain/pi/chat"'), "chat.jsx 仍裸调 fetch 缺少 Bearer 鉴权头");
+  assert.ok(!pi.includes("streamV3("), "PiBrainWorkbench.jsx 仍内嵌对话流，应改走独立 #/chat 页");
 });
 
 test("P1-5 清理旧「待人工审批 / 研究侧不下单」文案与 settings 冗余请求，overview 升级 Section ⑥ 与千分位", () => {

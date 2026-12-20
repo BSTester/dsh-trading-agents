@@ -10,16 +10,16 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = join(HERE, "..", "src");
 const read = (rel) => readFileSync(join(SRC, rel), "utf8");
 
-// 设计稿版的 9 页 + 分组（监控/研究/交易/系统）——两版必须一致
+// 设计稿版页面 + Agent 对话独立页；分组仍为监控/研究/交易/系统
 const GROUPS = [
-  ["监控", ["overview", "brain"]],
+  ["监控", ["overview", "brain", "chat"]],
   ["研究", ["market", "strategy", "research"]],
   ["交易", ["risk", "execution"]],
   ["系统", ["gateway", "tools", "settings"]],
 ];
 const PAGES = GROUPS.flatMap(([, keys]) => keys);
 
-test("菜单分组与页面集合（4 组 10 页）", () => {
+test("菜单分组与页面集合（4 组 11 页）", () => {
   const app = read("app.jsx");
   for (const [cat] of GROUPS) {
     assert.ok(app.includes(`cat: "${cat}"`), `app.jsx 缺分组 ${cat}`);

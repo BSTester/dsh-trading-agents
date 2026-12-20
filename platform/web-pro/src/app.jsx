@@ -1,5 +1,5 @@
 // V3 工作台（Ant Design Pro 版）外壳：菜单分组与设计稿一致（监控/研究/交易/系统），
-// 10 个页面按路由懒加载分包，支持 View Transitions 过渡、动态页面标题与无障碍焦点路由。
+// 页面按路由懒加载分包，支持 View Transitions 过渡、动态页面标题与无障碍焦点路由。
 // 路由用 hash（#/<key>），因此不需要服务端 SPA 回退。
 import React from "react";
 import { flushSync } from "react-dom";
@@ -10,6 +10,7 @@ import { MarketPicker, MarketProvider } from "./services/marketContext.jsx";
 
 const OverviewPage = React.lazy(() => import("./pages/overview.jsx"));
 const BrainPage = React.lazy(() => import("./pages/brain.jsx"));
+const ChatPage = React.lazy(() => import("./pages/chat.jsx"));
 const MarketPage = React.lazy(() => import("./pages/market.jsx"));
 const StrategyPage = React.lazy(() => import("./pages/strategy.jsx"));
 const ResearchPage = React.lazy(() => import("./pages/research.jsx"));
@@ -24,6 +25,7 @@ const GROUPS = [
   { cat: "监控", items: [
     { key: "overview", name: "系统概览", element: <OverviewPage /> },
     { key: "brain", name: "决策大脑", element: <BrainPage /> },
+    { key: "chat", name: "Agent 对话", element: <ChatPage /> },
   ] },
   { cat: "研究", items: [
     { key: "market", name: "行情与信号", element: <MarketPage /> },

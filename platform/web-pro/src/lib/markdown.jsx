@@ -92,6 +92,38 @@ function renderInline(nodes, keyPrefix) {
   });
 }
 
+const COPY_BTN_STYLE = {
+  position: "absolute", top: 6, right: 10, fontSize: 11, lineHeight: 1.2,
+  padding: "2px 8px", borderRadius: 6, cursor: "pointer",
+  color: "var(--dsw-alias-label-secondary, GrayText)",
+  background: "var(--dsw-alias-bg-layer-2, rgba(127,127,127,.16))",
+  border: "1px solid var(--dsw-alias-border-l1, rgba(127,127,127,.28))",
+};
+
+function CodeBlock({ lang, text }) {
+  const [copied, setCopied] = React.useState(false);
+  const copy = async () => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(String(text ?? ""));
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1200);
+      }
+    } catch {
+      /* 剪贴板不可用时保持原文可选中复制 */
+    }
+  };
+  return (
+    <pre style={PRE_STYLE}>
+      {lang ? <span style={{ ...LANG_STYLE, right: 64 }}>{lang}</span> : null}
+      <button type="button" style={COPY_BTN_STYLE} onClick={copy} aria-label="复制代码块">
+        {copied ? "已复制" : "复制"}
+      </button>
+      <code style={PRE_CODE_STYLE}>{text}</code>
+    </pre>
+  );
+}
+
 /** 块节点 → React 元素。逻辑与 client.js renderBlocks 逐分支一致。 */
 function renderBlocks(blocks, keyPrefix = "md") {
   return (blocks ?? []).map((block, i) => {
@@ -103,11 +135,7 @@ function renderBlocks(blocks, keyPrefix = "md") {
         return <Tag key={key} style={HEADING_STYLES[level]}>{renderInline(block.children, key)}</Tag>;
       }
       case "code":
-        return (
-          <pre key={key} style={PRE_STYLE}>
-            {block.lang ? <span style={LANG_STYLE}>{block.lang}</span> : null}
-            <code style={PRE_CODE_STYLE}>{block.text}</code>
-          </pre>);
+        return <CodeBlock key={key} lang={block.lang} text={block.text} />;
       case "quote":
         return <blockquote key={key} style={QUOTE_STYLE}>{renderBlocks(block.children, key)}</blockquote>;
       case "hr":
@@ -125,7 +153,7 @@ function renderBlocks(blocks, keyPrefix = "md") {
       }
       case "table": {
         return (
-          <div key={key} style={TABLE_WRAP_STYLE}>
+          <div key={key} className="md-table-wrap" style={TABLE_WRAP_STYLE}>
             <table style={TABLE_STYLE}>
               <thead>
                 <tr>
@@ -149,9 +177,17 @@ function renderBlocks(blocks, keyPrefix = "md") {
   });
 }
 
-/** 研报正文：解析一次，渲染 React 元素。逻辑与 client.js Markdown 组件一致。 */
-export function Markdown({ text }) {
+const COMPACT_MD_STYLE = { ...MD_STYLE, fontSize: 13.5, lineHeight: 1.7 };
+
+/** 研报 / 对话正文：解析一次，渲染 React 元素（不拼 HTML 字符串，原始标签按字面转义）。 */
+export function Markdown({ text, emptyText = "本篇研报没有正文", compact = false, className }) {
   const blocks = React.useMemo(() => parseMarkdown(text), [text]);
-  if (!String(text ?? "").trim()) return <p style={P_STYLE}>本篇研报没有正文</p>;
-  return <div style={MD_STYLE}>{renderBlocks(blocks)}</div>;
+  if (!String(text ?? "").trim()) {
+    return emptyText ? <p style={P_STYLE}>{emptyText}</p> : null;
+  }
+  return (
+    <div className={className || (compact ? "md-body md-body-compact" : "md-body report-doc")} style={compact ? COMPACT_MD_STYLE : MD_STYLE}>
+      {renderBlocks(blocks)}
+    </div>
+  );
 }
