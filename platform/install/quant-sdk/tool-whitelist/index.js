@@ -64,6 +64,7 @@ const DENY_PREFIXES = [
   'v3_brain_pi_config',
   'v3_brain_pi_analyze',
   'v3_brain_pi_chat',
+  'v3_brain_pi_publish',
   'admin_cancel',
   'admin_prune',
 ]

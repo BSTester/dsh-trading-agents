@@ -317,7 +317,7 @@ class RouteParityTests(unittest.TestCase):
                           "/api/v3/credentials",
                           "/api/v3/calibration/record", "/api/v3/calibration/evaluate",
                           "/api/v3/brain/pi/config", "/api/v3/brain/pi/analyze",
-                          "/api/v3/brain/pi/chat"})
+                          "/api/v3/brain/pi/chat", "/api/v3/brain/pi/publish"})
         for path in v3_mcp.NON_READONLY_PATHS:
             self.assertIn(path, self.bridge.paths, path)
 

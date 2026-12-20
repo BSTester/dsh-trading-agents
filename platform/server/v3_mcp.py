@@ -63,6 +63,7 @@ NON_READONLY_PATHS = frozenset({
     "/api/v3/brain/pi/config",       # 保存 Pi 大脑模型/思考等级配置（不触发交易）
     "/api/v3/brain/pi/analyze",      # 触发 Pi 单大脑综合分析（只读研究，不触发交易）
     "/api/v3/brain/pi/chat",         # 触发 Pi 单大脑交互对话（只读研究，不触发交易）
+    "/api/v3/brain/pi/publish",      # 将 Pi 单大脑分析报告一键发布到工作台研报 store（改服务端状态）
 })
 
 #: 桥内封死的动作（**先于** endpoint 调用判定，口令/参数都改变不了这条分支）。
@@ -94,11 +95,12 @@ TOOL_DOCS = {
     "/api/v3/brain/pi/config": "更新 Pi 单大脑默认模型、Provider、思考等级与分析深度配置（落本地 pi-brain.json，不触发交易）。",
     "/api/v3/brain/pi/analyze": "一体化单大脑综合分析：先并发采集 8 维全量证据包与冲突矩阵，再由 Pi 单大脑输出结构化研判与反向证伪（不触发交易）。",
     "/api/v3/brain/pi/chat": "与 Pi 单大脑交互对话（支持附带标的自动挂载最新证据包、steer 实时引导与 abort 中止，不触发交易）。",
+    "/api/v3/brain/pi/publish": "将 Pi 单大脑分析正文与来源一键发布到工作台研报 store（供研究页查看与 PDF/MD 导出，不触发交易）。",
     "/api/v3/dossier": "8 维全量证据包（行情/资金/基本面/量化ML/宏观事件/新闻情绪与33类事件/账户风控/历史校准）并发聚合，"
                        "附带数据覆盖率 coverage 与跨维度冲突矩阵 conflict_matrix。"
                        + _READ_NOTE,
-    "/api/v3/dossiers": "查询历史落盘的全维证据包摘要列表（支持按 ticker / market 筛选）。"
-                        + _READ_NOTE,
+    "/api/v3/dossiers": "查询历史落盘的全维证据包摘要列表（支持按 ticker / market 筛选）。" + _READ_NOTE,
+    "/api/v3/dossiers/detail": "按 dossier_id 读取单条已落盘的完整 8 维全量证据包与冲突矩阵详情。" + _READ_NOTE,
     "/api/v3/calibration": "查询决策事后校准台账与 T+5/T+20 实际方向胜率汇总（无样本时显式返回 None，不伪造胜率）。"
                            + _READ_NOTE,
     "/api/v3/calibration/record": "登记一条单大脑结构化决策记录（含 dossier_id / rating / entry_price / invalidation_price），供后续事后校准。",
@@ -281,6 +283,7 @@ TOOL_DOCS = {
 # ---------------------------------------------------------------------------
 PARAM_DOCS = {
     "ticker": "标的代码，如 SH.600519 / HK.00700 / US.AAPL",
+    "id": "记录唯一标识（如证据包 dossier_id）",
     "tickers": "标的列表（逗号分隔）",
     "symbol": "标的代码（允许 SH.600519 形式）",
     "period": "周期：1m/5m/15m/30m/60m/1d（部分端点还支持 1w/1M）",
@@ -452,6 +455,12 @@ REQUEST_PARAMS = {
         _p("depth", "str", "自动挂载证据包的深度：quick 或 full（缺省 quick）"),
         _p("streaming_behavior", "str", "流式运行中追加策略：steer 或 followUp（可选）"),
         _p("action", "str", "设为 abort 时中止当前运行中的 Pi 会话"),
+    ),
+    "/api/v3/brain/pi/publish": (
+        _p("ticker", "str", "标的代码（如 SH.600519 / HK.00700 / US.NVDA）"),
+        _p("rating", "str", "评级：Buy/Overweight/Hold/Underweight/Sell 或 BUY/HOLD/SELL/WATCH"),
+        _p("report", "str", "研报 Markdown 正文"),
+        _p("dossier_id", "str", "关联的 8 维证据包 ID（可选，自动补全来源引用）"),
     ),
 }
 

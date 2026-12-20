@@ -179,6 +179,55 @@ class DossierEndpointTests(unittest.TestCase):
             self.assertEqual(lbody["total"], 1)
             self.assertEqual(lbody["items"][0]["dossier_id"], body["dossier_id"])
 
+            detail = self.client.get(f"/api/v3/dossiers/detail?id={body['dossier_id']}")
+            self.assertEqual(detail.status_code, 200)
+            dbody = detail.json()
+            self.assertTrue(dbody["ok"])
+            self.assertEqual(dbody["dossier"]["dossier_id"], body["dossier_id"])
+            self.assertIn("dimensions", dbody["dossier"])
+
+            missing = self.client.get("/api/v3/dossiers/detail?id=DOS-NONEXISTENT")
+            self.assertEqual(missing.status_code, 200)
+            self.assertFalse(missing.json()["ok"])
+
+    def test_us_ticker_strips_prefix_for_sec_and_uses_peer_basket_for_factors(self):
+        seen_factor_tickers = []
+        seen_fin_ticker = []
+
+        def spy_v3_run(endpoint, params=None):
+            if endpoint == "series":
+                return {"ok": True, "value": {"source": "stooq", "bars": _make_bars(80)}}
+            if endpoint == "factors":
+                seen_factor_tickers.append((params or {}).get("tickers"))
+                return {"ok": True, "value": {"rows": [{"ticker": "US.NVDA", "momentum": 0.42}]}}
+            if endpoint == "snapshot":
+                return {"ok": True, "value": {"mode": "sim", "reports": []}}
+            return {"ok": False, "error": {"code": "stub/missing", "message": "not stubbed"}}
+
+        def spy_fin(sec, deps, v3_run, ticker, stmt, periods):
+            seen_fin_ticker.append(ticker)
+            return {"ok": True, "source": "sec/edgar", "as_of": "2026-01-28", "lines": [{"label": "Revenue", "value": 100}]}
+
+        fake_rss = {
+            "ok": True,
+            "source": "yahoo/rss",
+            "as_of": "2026-01-28T10:00:00+00:00",
+            "rows": [{"title": "NVIDIA beats revenue estimates with strong AI demand", "published_at": "2026-01-28T10:00:00+00:00", "source": "yahoo/rss", "url": "https://finance.yahoo.com/news/1"}],
+        }
+        with mock.patch.object(v3_dossier.v3_sources, "financials_with_chain", side_effect=spy_fin), \
+             mock.patch.object(v3_dossier, "_fetch_yahoo_rss_news", return_value=fake_rss):
+            res = v3_dossier.build_dossier(spy_v3_run, self.home, ticker="US.NVDA", market="US", depth="quick", save=False)
+            self.assertTrue(res["ok"])
+            self.assertEqual(seen_fin_ticker, ["NVDA"])
+            self.assertTrue(seen_factor_tickers)
+            self.assertGreaterEqual(len(seen_factor_tickers[0]), 2)
+            self.assertEqual(seen_factor_tickers[0][0], "US.NVDA")
+            self.assertTrue(res["dimensions"]["fundamentals"]["ok"])
+            self.assertTrue(res["dimensions"]["news_sentiment"]["ok"])
+            self.assertIn("yahoo/rss", res["dimensions"]["news_sentiment"]["source"])
+            self.assertIn("calendar", res["dimensions"]["macro_events"]["data"]["parts"])
+            self.assertTrue(res["dimensions"]["macro_events"]["data"]["parts"]["calendar"].get("session"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -33,7 +33,7 @@ from pathlib import Path
 from fastapi import Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from server import v3_calibration, v3_dossier
+from server import store_access, v3_calibration, v3_dossier
 
 __all__ = [
     "BrainAdapter",
@@ -42,9 +42,11 @@ __all__ = [
     "PiBrainAdapter",
     "PiRpcRuntime",
     "build_analysis_prompt",
+    "ensure_pi_mcp_config",
     "extract_structured_decision",
     "get_adapter",
     "load_brain_config",
+    "publish_pi_report",
     "register",
     "save_brain_config",
 ]
@@ -208,6 +210,67 @@ def save_brain_config(home, patch):
     return {"ok": True, "config": cfg, "source": str(path), "as_of": _utc_now()}
 
 
+def _read_workbench_token(home) -> str | None:
+    for candidate in (Path(str(home)) / "trading-token", Path.home() / ".dsh" / "trading-token"):
+        try:
+            tok = candidate.read_text(encoding="utf-8").strip()
+            if tok:
+                return tok
+        except OSError:
+            continue
+    return None
+
+
+def _resolve_pi_agent_dir(config: dict | None = None) -> Path:
+    cfg = config or {}
+    if cfg.get("agent_dir"):
+        return Path(str(cfg["agent_dir"])).expanduser()
+    env_dir = os.environ.get("PI_CODING_AGENT_DIR")
+    if env_dir:
+        return Path(env_dir).expanduser()
+    return Path.home() / ".pi" / "agent"
+
+
+def ensure_pi_mcp_config(home, config: dict | None = None, *, base_url: str | None = None) -> dict:
+    """安全同步 Pi 用户级 ``mcp.json``，仅 upsert ``quant-platform-ro`` 而不改动用户既有 MCP 项。"""
+    agent_dir = _resolve_pi_agent_dir(config)
+    mcp_file = agent_dir / "mcp.json"
+    platform_url = (base_url or os.environ.get("QUANT_PLATFORM_URL") or "http://127.0.0.1:8397").rstrip("/")
+    entry: dict = {
+        "url": f"{platform_url}/mcp/ro",
+        "description": "Quant Platform V3 只读量化研究数据面（8维证据包/因子/行情/校准，禁止下单与修改）",
+    }
+    if _read_workbench_token(home):
+        # 仅写入环境变量占位符，绝不把明文 token 写入 mcp.json
+        entry["headers"] = {"Authorization": "Bearer ${QUANT_WORKBENCH_TOKEN}"}
+
+    existing: dict = {}
+    try:
+        if mcp_file.is_file():
+            loaded = json.loads(mcp_file.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                existing = loaded
+    except (OSError, ValueError):
+        existing = {}
+
+    servers = existing.get("mcpServers")
+    if not isinstance(servers, dict):
+        servers = {}
+    else:
+        servers = dict(servers)
+    servers["quant-platform-ro"] = entry
+    merged = {**existing, "mcpServers": servers}
+
+    try:
+        mcp_file.parent.mkdir(parents=True, exist_ok=True)
+        tmp = mcp_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(merged, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, mcp_file)
+        return {"ok": True, "path": str(mcp_file), "url": entry["url"], "has_token_header": "headers" in entry}
+    except OSError as error:
+        return {"ok": False, "path": str(mcp_file), "url": entry["url"], "error": str(error)[:200]}
+
+
 class BrainAdapter(ABC):
     """极薄的 AI 大脑适配接口：默认实现为 Pi，可平滑扩展本机 Claude Code 等通道。"""
 
@@ -225,6 +288,17 @@ class BrainAdapter(ABC):
     def run_prompt(self, message: str, *, session_id: str | None = None,
                    streaming_behavior: str | None = None, timeout: float | None = None) -> dict:
         raise NotImplementedError
+
+    def stream_prompt(self, message: str, *, session_id: str | None = None,
+                      streaming_behavior: str | None = None, timeout: float | None = None):
+        """默认流式实现：委托 ``run_prompt`` 并在结束时产出一个 result 事件。"""
+        result = self.run_prompt(
+            message,
+            session_id=session_id,
+            streaming_behavior=streaming_behavior,
+            timeout=timeout,
+        )
+        yield {"type": "result", **result}
 
     @abstractmethod
     def abort(self) -> dict:
@@ -292,9 +366,14 @@ class PiRpcRuntime:
         with self._lock:
             if self.is_alive():
                 return True
+            if self._spawn is None:
+                ensure_pi_mcp_config(self.home, self.config)
             argv = self.build_argv()
             env = dict(os.environ)
             env.setdefault("QUANT_PLATFORM_URL", "http://127.0.0.1:8397")
+            token = _read_workbench_token(self.home)
+            if token:
+                env["QUANT_WORKBENCH_TOKEN"] = token
             try:
                 if self._spawn is not None:
                     self._proc = self._spawn(argv, env)
@@ -415,7 +494,8 @@ class PiRpcRuntime:
             with self._lock:
                 self._pending.pop(req_id, None)
 
-    def run_turn(self, message: str, *, streaming_behavior: str | None = None, timeout: float = 180.0) -> dict:
+    def stream_turn(self, message: str, *, streaming_behavior: str | None = None, timeout: float = 180.0):
+        """逐事件实时产出 Pi RPC 流式输出（text_delta / tool_start / tool_end / result）。"""
         with self._events_cond:
             cursor = len(self._events)
         cmd = {"type": "prompt", "message": message}
@@ -423,10 +503,12 @@ class PiRpcRuntime:
             cmd["streamingBehavior"] = streaming_behavior
         accepted = self.send_command(cmd, timeout=20.0)
         if not accepted.get("ok"):
-            return accepted
+            yield {"type": "result", **accepted}
+            return
         disposition = ((accepted.get("data") or {}).get("disposition")) if isinstance(accepted.get("data"), dict) else None
         if disposition == "handled":
-            return {"ok": True, "disposition": "handled", "answer": "", "events": [], "tool_calls": []}
+            yield {"type": "result", "ok": True, "disposition": "handled", "answer": "", "events": [], "tool_calls": []}
+            return
 
         deadline = time.monotonic() + float(timeout)
         collected = []
@@ -438,7 +520,7 @@ class PiRpcRuntime:
         while time.monotonic() < deadline:
             with self._events_cond:
                 if cursor >= len(self._events):
-                    rem = max(0.05, min(1.0, deadline - time.monotonic()))
+                    rem = max(0.05, min(0.5, deadline - time.monotonic()))
                     self._events_cond.wait(timeout=rem)
                 batch = self._events[cursor:]
                 cursor = len(self._events)
@@ -449,16 +531,27 @@ class PiRpcRuntime:
                     delta = ev.get("assistantMessageEvent") or {}
                     if delta.get("type") == "text_delta" and isinstance(delta.get("delta"), str):
                         text_parts.append(delta["delta"])
+                        yield {"type": "text_delta", "delta": delta["delta"]}
                 elif etype == "message_end":
                     msg = ev.get("message") or {}
                     if msg.get("role") == "assistant" and not text_parts:
                         for blk in (msg.get("content") or []):
                             if isinstance(blk, dict) and blk.get("type") == "text" and blk.get("text"):
                                 text_parts.append(blk["text"])
+                                yield {"type": "text_delta", "delta": blk["text"]}
                     if msg.get("stopReason") == "error" and msg.get("errorMessage"):
                         error_msg = str(msg.get("errorMessage"))
                 elif etype == "tool_execution_start":
-                    tool_calls.append({"name": ev.get("toolName"), "toolCallId": ev.get("toolCallId")})
+                    tc = {"name": ev.get("toolName"), "toolCallId": ev.get("toolCallId")}
+                    tool_calls.append(tc)
+                    yield {"type": "tool_start", "tool": tc["name"], "toolCallId": tc["toolCallId"]}
+                elif etype == "tool_execution_end":
+                    yield {
+                        "type": "tool_end",
+                        "tool": ev.get("toolName"),
+                        "toolCallId": ev.get("toolCallId"),
+                        "isError": bool(ev.get("isError")),
+                    }
                 elif etype in ("agent_settled", "agent_end"):
                     if etype == "agent_settled":
                         settled = True
@@ -472,21 +565,37 @@ class PiRpcRuntime:
 
         if not settled:
             self.send_command({"type": "abort"}, timeout=5.0)
-            return {
+            yield {
+                "type": "result",
                 "ok": False,
                 "error": {"code": "pi-brain/turn-timeout", "message": f"推理超过 {timeout}s 上限已中止"},
                 "partial_answer": "".join(text_parts),
                 "tool_calls": tool_calls,
             }
+            return
         if error_msg and not text_parts:
-            return {"ok": False, "error": {"code": "pi-brain/agent-error", "message": error_msg}, "tool_calls": tool_calls}
-        return {
+            yield {
+                "type": "result",
+                "ok": False,
+                "error": {"code": "pi-brain/agent-error", "message": error_msg},
+                "tool_calls": tool_calls,
+            }
+            return
+        yield {
+            "type": "result",
             "ok": True,
             "disposition": disposition or "started",
             "answer": "".join(text_parts).strip(),
             "tool_calls": tool_calls,
             "event_count": len(collected),
         }
+
+    def run_turn(self, message: str, *, streaming_behavior: str | None = None, timeout: float = 180.0) -> dict:
+        final = None
+        for ev in self.stream_turn(message, streaming_behavior=streaming_behavior, timeout=timeout):
+            if ev.get("type") == "result":
+                final = {k: v for k, v in ev.items() if k != "type"}
+        return final or {"ok": False, "error": {"code": "pi-brain/empty-stream", "message": "未收到最终响应"}}
 
     def stop(self):
         with self._lock:
@@ -631,7 +740,11 @@ class PiBrainAdapter(BrainAdapter):
             if st.get("ok"):
                 rpc_state = st.get("data")
 
-        claude_adapter = ClaudeCodeAdapter()
+        mcp_info = None
+        if pi_bin and self._runner is None:
+            mcp_info = ensure_pi_mcp_config(self.home, cfg)
+
+        claude_adapter = ClaudeCodeAdapter(home=self.home)
         return {
             "ok": True,
             "adapter": self.name,
@@ -649,6 +762,7 @@ class PiBrainAdapter(BrainAdapter):
                 "extension": str(SAFETY_EXTENSION),
                 "extension_present": SAFETY_EXTENSION.is_file(),
                 "mcp_surface": "/mcp/ro",
+                "mcp_config": mcp_info,
                 "multi_agent_debate": False,
             },
             "optional_adapters": {
@@ -684,6 +798,17 @@ class PiBrainAdapter(BrainAdapter):
         budget = float(timeout or cfg.get("timeout_seconds") or 180)
         return rt.run_turn(message, streaming_behavior=streaming_behavior, timeout=budget)
 
+    def stream_prompt(self, message: str, *, session_id: str | None = None,
+                      streaming_behavior: str | None = None, timeout: float | None = None):
+        del session_id
+        rt = self._ensure_runtime()
+        if rt is None:
+            yield {"type": "result", "ok": False, "error": {"code": "pi-brain/not-installed", "message": "未找到 pi 命令"}}
+            return
+        cfg = load_brain_config(self.home)
+        budget = float(timeout or cfg.get("timeout_seconds") or 180)
+        yield from rt.stream_turn(message, streaming_behavior=streaming_behavior, timeout=budget)
+
     def abort(self) -> dict:
         if self._runtime is None or not self._runtime.is_alive():
             return {"ok": True, "aborted": False, "note": "当前无运行中的 Pi RPC 会话"}
@@ -699,48 +824,234 @@ class PiBrainAdapter(BrainAdapter):
 
 
 class ClaudeCodeAdapter(BrainAdapter):
-    """可选扩展适配器：当用户本机已装未修改的官方 Claude Code CLI 时可供接入。"""
+    """可选扩展适配器：调用本机未修改的官方 Claude Code CLI（只读无写工具边界）。"""
 
     name = "claude-code"
 
+    def __init__(self, home: str = "", *, runner=None):
+        self.home = str(home)
+        self._runner = runner
+        self._proc = None
+        self._lock = threading.Lock()
+
+    def resolve_bin(self) -> str | None:
+        return shutil.which("claude")
+
     def status(self, *, check_providers: bool = True) -> dict:
         del check_providers
-        binary = shutil.which("claude")
+        binary = self.resolve_bin()
+        cfg = load_brain_config(self.home) if self.home else dict(DEFAULT_CONFIG)
         return {
             "ok": True,
             "adapter": self.name,
             "installed": bool(binary),
             "claude_bin": binary,
-            "note": "可选通道：仅在需要本机使用 Claude Pro/Max 套餐内额度时手动切换，默认统一走 Pi 大脑。",
+            "brain_ready": bool(binary),
+            "ready_providers": ["anthropic-claude-code"] if binary else [],
+            "providers": [{
+                "id": "anthropic-claude-code",
+                "label": "本机官方 Claude Code CLI（Pro / Max 订阅额度）",
+                "auth_type": "subscription",
+                "login_cmd": "claude login",
+                "env_var": None,
+                "status": "ready" if binary else "unavailable",
+                "ready": bool(binary),
+                "reason": "已检测到本机 claude CLI" if binary else "未安装 claude CLI",
+            }],
+            "config": cfg,
+            "safety": {
+                "builtin_tools_disabled": True,
+                "disallowed_tools": ["Bash", "Edit", "Write", "NotebookEdit"],
+                "mcp_surface": "/mcp/ro",
+                "multi_agent_debate": False,
+            },
+            "note": "可选通道：使用本机未修改的官方 Claude Code CLI 执行无写工具只读研判。",
+            "source": "platform/pi_brain（ClaudeCodeAdapter）",
+            "as_of": _utc_now(),
         }
 
     def list_models(self) -> dict:
-        return {"ok": False, "error": {"code": "claude-code/optional", "message": "请使用默认 Pi 适配器查询跨厂商模型列表"}}
+        return {
+            "ok": True,
+            "models": [
+                {"provider": "anthropic", "id": "claude-sonnet-4-5", "name": "Claude Sonnet 4.5 (via Claude Code)"},
+                {"provider": "anthropic", "id": "claude-opus-4-1", "name": "Claude Opus 4.1 (via Claude Code)"},
+            ],
+            "count": 2,
+            "source": "claude-code/adapter",
+            "as_of": _utc_now(),
+        }
 
     def run_prompt(self, message: str, *, session_id: str | None = None,
                    streaming_behavior: str | None = None, timeout: float | None = None) -> dict:
-        del message, session_id, streaming_behavior, timeout
-        return {"ok": False, "error": {"code": "claude-code/not-active", "message": "当前版本默认走 PiBrainAdapter"}}
+        del session_id, streaming_behavior
+        binary = self.resolve_bin()
+        if not binary and self._runner is None:
+            return {"ok": False, "error": {"code": "claude-code/not-installed", "message": "未找到本机 claude 命令"}}
+        cfg = load_brain_config(self.home) if self.home else dict(DEFAULT_CONFIG)
+        budget = float(timeout or cfg.get("timeout_seconds") or 180)
+        argv = [
+            binary or "claude",
+            "-p",
+            message,
+            "--output-format",
+            "json",
+            "--disallowedTools",
+            "Bash,Edit,Write,NotebookEdit",
+        ]
+        if SYSTEM_PROMPT_FILE.is_file():
+            argv.extend(["--append-system-prompt", SYSTEM_PROMPT_FILE.read_text(encoding="utf-8")])
+        if cfg.get("model"):
+            argv.extend(["--model", str(cfg["model"])])
+
+        if self._runner is not None:
+            code, stdout, stderr = self._runner(argv, budget)
+        else:
+            try:
+                proc = subprocess.Popen(
+                    argv,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                with self._lock:
+                    self._proc = proc
+                stdout, stderr = proc.communicate(timeout=budget)
+                code = proc.returncode
+            except subprocess.TimeoutExpired:
+                self.abort()
+                return {"ok": False, "error": {"code": "claude-code/timeout", "message": f"Claude Code 超时（{budget}s）"}}
+            except OSError as error:
+                return {"ok": False, "error": {"code": "claude-code/spawn-failed", "message": str(error)[:240]}}
+            finally:
+                with self._lock:
+                    self._proc = None
+
+        if code != 0:
+            return {
+                "ok": False,
+                "error": {"code": "claude-code/failed", "message": (stderr or stdout or f"exit={code}").strip()[:300]},
+            }
+        answer = stdout.strip()
+        try:
+            parsed = json.loads(answer)
+            if isinstance(parsed, dict):
+                if parsed.get("is_error"):
+                    return {
+                        "ok": False,
+                        "error": {"code": "claude-code/error", "message": str(parsed.get("result") or "Claude Code 返回错误")},
+                    }
+                if isinstance(parsed.get("result"), str):
+                    answer = parsed["result"].strip()
+        except ValueError:
+            pass
+        return {"ok": True, "disposition": "completed", "answer": answer, "tool_calls": [], "event_count": 1}
 
     def abort(self) -> dict:
+        with self._lock:
+            proc = self._proc
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+                return {"ok": True, "aborted": True}
+            except OSError:
+                return {"ok": False, "aborted": False}
         return {"ok": True, "aborted": False}
 
     def stop(self) -> None:
-        return None
+        self.abort()
 
 
-_ADAPTERS: dict[str, PiBrainAdapter] = {}
+_ADAPTERS: dict[tuple[str, str], BrainAdapter] = {}
 _ADAPTERS_LOCK = threading.Lock()
 
 
-def get_adapter(home: str) -> PiBrainAdapter:
-    key = str(home)
+def get_adapter(home: str) -> BrainAdapter:
+    cfg = load_brain_config(home)
+    kind = str(cfg.get("adapter") or "pi").strip() or "pi"
+    key = (str(home), kind)
     with _ADAPTERS_LOCK:
         inst = _ADAPTERS.get(key)
         if inst is None:
-            inst = PiBrainAdapter(home=key)
+            if kind == "claude-code":
+                inst = ClaudeCodeAdapter(home=str(home))
+            else:
+                inst = PiBrainAdapter(home=str(home))
             _ADAPTERS[key] = inst
         return inst
+
+
+_FIVE_TO_FOUR_RATING = {
+    "BUY": "BUY",
+    "OVERWEIGHT": "BUY",
+    "HOLD": "HOLD",
+    "UNDERWEIGHT": "SELL",
+    "SELL": "SELL",
+    "WATCH": "WATCH",
+}
+
+
+def publish_pi_report(home, payload: dict) -> dict:
+    """将 Pi 单大脑分析报告一键落库到工作台正式研报（#research 可查看、可直接导出 PDF/MD）。"""
+    if not isinstance(payload, dict):
+        return {"ok": False, "error": {"code": "pi-brain/bad-args", "message": "请求体需为 JSON 对象"}}
+    ticker = str(payload.get("ticker") or "").strip().upper()
+    raw_rating = str(payload.get("rating") or "").strip().upper()
+    report_md = str(payload.get("report") or payload.get("markdown") or "").strip()
+    dossier_id = str(payload.get("dossier_id") or "").strip()
+    sources = payload.get("sources") if isinstance(payload.get("sources"), list) else []
+
+    if not raw_rating and report_md:
+        extracted = extract_structured_decision(report_md)
+        if extracted and extracted.get("rating"):
+            raw_rating = str(extracted["rating"]).upper()
+    mapped_rating = _FIVE_TO_FOUR_RATING.get(raw_rating)
+    if not mapped_rating:
+        return {
+            "ok": False,
+            "error": {"code": "pi-brain/bad-rating", "message": "rating 需为 Buy/Overweight/Hold/Underweight/Sell 或 BUY/HOLD/SELL/WATCH"},
+        }
+
+    if not sources and dossier_id:
+        dos = v3_dossier.get_dossier(home, dossier_id)
+        if dos.get("ok") and isinstance(dos.get("dossier"), dict):
+            dobj = dos["dossier"]
+            if not ticker and dobj.get("ticker"):
+                ticker = str(dobj["ticker"]).upper()
+            for dim_key, dim in (dobj.get("dimensions") or {}).items():
+                if isinstance(dim, dict) and dim.get("ok") and dim.get("source"):
+                    sources.append({
+                        "name": str(dim.get("source")),
+                        "as_of": str(dim.get("as_of") or dobj.get("as_of") or _utc_now()),
+                        "reference": f"{dossier_id}:{dim_key} {dim.get('summary') or ''}".strip()[:160],
+                    })
+
+    if not ticker:
+        return {"ok": False, "error": {"code": "pi-brain/bad-ticker", "message": "ticker 必填"}}
+    if not report_md:
+        return {"ok": False, "error": {"code": "pi-brain/empty-report", "message": "report 正文必填"}}
+
+    try:
+        saved = store_access.publish_research_report(
+            home,
+            ticker=ticker,
+            rating=mapped_rating,
+            report=report_md,
+            sources=sources,
+            session_id=str(payload.get("session_id") or "pi-single-brain"),
+        )
+    except store_access.WorkbenchError as error:
+        return {"ok": False, "error": {"code": "pi-brain/publish-failed", "message": str(error)}}
+
+    rid = saved["id"]
+    return {
+        "ok": True,
+        "report": saved,
+        "pdf_url": f"/api/v3/research/report.pdf?id={rid}",
+        "research_url": "#/research",
+        "source": "platform/store_access（Pi 单大脑一键发布）",
+        "as_of": _utc_now(),
+    }
 
 
 def build_analysis_prompt(dossier: dict, *, question: str = "") -> str:
@@ -956,10 +1267,35 @@ def register(app, v3_run, home):
         behavior = body.get("streaming_behavior")
         if body.get("stream"):
             async def event_stream():
+                loop = asyncio.get_running_loop()
+                queue: asyncio.Queue = asyncio.Queue()
+                sentinel = object()
+
+                def worker():
+                    try:
+                        for ev in adapter.stream_prompt(message, streaming_behavior=behavior):
+                            loop.call_soon_threadsafe(queue.put_nowait, ev)
+                    except Exception as error:  # noqa: BLE001
+                        loop.call_soon_threadsafe(
+                            queue.put_nowait,
+                            {"type": "result", "ok": False, "error": {"code": "pi-brain/stream-failed", "message": str(error)[:240]}},
+                        )
+                    finally:
+                        loop.call_soon_threadsafe(queue.put_nowait, sentinel)
+
+                threading.Thread(target=worker, name="pi-sse-worker", daemon=True).start()
                 yield f"data: {json.dumps({'type': 'start', 'dossier_id': (attached_dossier or {}).get('dossier_id')}, ensure_ascii=False)}\n\n"
-                turn = await asyncio.to_thread(adapter.run_prompt, message, streaming_behavior=behavior)
-                yield f"data: {json.dumps({'type': 'result', **turn}, ensure_ascii=False)}\n\n"
-            return StreamingResponse(event_stream(), media_type="text/event-stream")
+                while True:
+                    item = await queue.get()
+                    if item is sentinel:
+                        break
+                    yield f"data: {json.dumps(item, ensure_ascii=False)}\n\n"
+
+            return StreamingResponse(
+                event_stream(),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
 
         turn = await asyncio.to_thread(adapter.run_prompt, message, streaming_behavior=behavior)
         return JSONResponse(status_code=200, content={
@@ -968,3 +1304,14 @@ def register(app, v3_run, home):
             "source": "platform/pi_brain",
             "as_of": _utc_now(),
         })
+
+    @app.post("/api/v3/brain/pi/publish")
+    async def v3_brain_pi_publish(request: Request):
+        try:
+            body = await request.json()
+        except Exception as error:  # noqa: BLE001
+            return JSONResponse(status_code=200, content={
+                "ok": False, "error": {"code": "pi-brain/bad-json", "message": str(error)[:200]},
+            })
+        result = await asyncio.to_thread(publish_pi_report, home, body)
+        return JSONResponse(status_code=200, content=result)

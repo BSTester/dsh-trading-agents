@@ -894,12 +894,89 @@ def admin_prune_runs(home, hours=2, now=None):
     return removed
 
 
+_RATING_LABELS = {
+    "BUY": "买入",
+    "HOLD": "持有",
+    "SELL": "卖出",
+    "WATCH": "观望",
+}
+
+
+def publish_research_report(home, *, ticker, rating, report, sources=None, session_id="pi-single-brain"):
+    """直接以原子事务向工作台 store 写入一篇正式研报（供 Pi 单大脑一键发布使用）。"""
+    clean_ticker = str(ticker or "").strip().upper()
+    if not clean_ticker:
+        raise WorkbenchError("ticker 必填")
+    clean_rating = str(rating or "").strip().upper()
+    if clean_rating not in _RATING_LABELS:
+        raise WorkbenchError(f"rating 必须为 BUY/HOLD/SELL/WATCH（收到 {clean_rating!r}）")
+    clean_report = str(report or "").strip()
+    if not clean_report:
+        raise WorkbenchError("report 正文必填")
+
+    clean_sources = []
+    for item in (sources or []):
+        if isinstance(item, dict):
+            name = str(item.get("name") or item.get("source") or "").strip()
+            if name:
+                clean_sources.append({
+                    "name": name,
+                    "as_of": str(item.get("as_of") or _iso_now()).strip(),
+                    "reference": str(item.get("reference") or item.get("ref") or "").strip(),
+                })
+    if not clean_sources:
+        clean_sources.append({
+            "name": "platform/v3_dossier + pi-single-brain",
+            "as_of": _iso_now(),
+            "reference": f"{clean_ticker} 8维全量证据包",
+        })
+
+    mode = read_mode(home)
+    run_id = str(uuid.uuid4())
+    now = _iso_now()
+
+    def apply(state):
+        run = {
+            "id": run_id,
+            "ticker": clean_ticker,
+            "mode": mode,
+            "session_id": str(session_id or "pi-single-brain"),
+            "status": "completed",
+            "started_at": now,
+            "settled_at": now,
+        }
+        result = {
+            "id": run_id,
+            "run_id": run_id,
+            "ticker": clean_ticker,
+            "mode": mode,
+            "session_id": run["session_id"],
+            "rating": clean_rating,
+            "rating_label": _RATING_LABELS[clean_rating],
+            "report": clean_report,
+            "sources": clean_sources,
+            "published_at": now,
+        }
+        state["runs"].append(run)
+        state["reports"].append(result)
+        _event(state, {
+            "kind": "research_published",
+            "mode": mode,
+            "ticker": clean_ticker,
+            "run_id": run_id,
+            "session_id": run["session_id"],
+        })
+        return result
+
+    return _update(home, apply)
+
+
 __all__ = [
     "ABANDONED_AFTER_MS", "CONFIRM_OPERATIONS", "CONFIRM_TTL_MS", "LIMIT", "MARKET_HINT",
     "NOTICE", "ORDER_SIDE", "WorkbenchBusyError", "WorkbenchError",
     "admin_cancel_run", "admin_cancel_stale", "admin_prune_runs", "admin_runs", "admin_status",
     "confirmation_view", "decide_confirmation", "describe_order_args", "endpoints", "lock_file",
     "mode_file", "mode_value", "observations_dir", "order_operation",
-    "pending_observations", "read_mode", "read_store", "request_confirmation", "snapshot",
+    "pending_observations", "publish_research_report", "read_mode", "read_store", "request_confirmation", "snapshot",
     "store_file", "switch_mode", "with_run_status",
 ]

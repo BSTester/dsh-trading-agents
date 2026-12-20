@@ -1,8 +1,8 @@
 """V3 研究报告接口（**只读**）。
 
 职责边界（与仓库既有纪律一致）：
-  * **生成**研报走 Harness 对话：`skills/trading-agents`（12 角色 / 6 阶段）→
-    `research_publish(run_id, ticker, rating, report, sources)` 落工作台 store；
+  * **生成**研报走 Pi 单大脑：`skills/quant-analysis`（8 维全量证据包 + 冲突矩阵）→
+    `POST /api/v3/brain/pi/publish` 或 `research_publish(...)` 落工作台 store；
     值勤队列（daily_brief / factor_patrol / mining_round）由 install/research-duty.timer
     驱动 `dsh --profile headless` 消费（claim/report 只进 Harness 工具面）。
   * **展示**研报是工作台的事：本模块把工作台快照里的 runs / reports / previews / activity

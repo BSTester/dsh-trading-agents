@@ -165,6 +165,94 @@ class PiBrainUnitTests(unittest.TestCase):
             self.assertIsNotNone(body["calibration_record"])
             self.assertEqual(body["calibration_record"]["ticker"], "SH.600519")
 
+    def test_ensure_pi_mcp_config_preserves_existing_servers_without_leaking_token(self):
+        agent_dir = os.path.join(self.home, "pi-agent")
+        os.makedirs(agent_dir, exist_ok=True)
+        mcp_path = os.path.join(agent_dir, "mcp.json")
+        with open(mcp_path, "w", encoding="utf-8") as fh:
+            fh.write('{"mcpServers": {"custom-server": {"url": "http://localhost:9999/mcp"}}}\n')
+        token_path = os.path.join(self.home, "trading-token")
+        with open(token_path, "w", encoding="utf-8") as fh:
+            fh.write("super-secret-token-value\n")
+
+        res = pi_brain.ensure_pi_mcp_config(self.home, {"agent_dir": agent_dir}, base_url="http://127.0.0.1:8397")
+        self.assertTrue(res["ok"])
+        with open(mcp_path, "r", encoding="utf-8") as fh:
+            raw = fh.read()
+        self.assertNotIn("super-secret-token-value", raw)
+        import json as _json
+        data = _json.loads(raw)
+        self.assertIn("custom-server", data["mcpServers"])
+        self.assertEqual(data["mcpServers"]["quant-platform-ro"]["url"], "http://127.0.0.1:8397/mcp/ro")
+        self.assertEqual(
+            data["mcpServers"]["quant-platform-ro"]["headers"]["Authorization"],
+            "Bearer ${QUANT_WORKBENCH_TOKEN}",
+        )
+
+    def test_sse_stream_chat_emits_incremental_deltas_and_tools(self):
+        class _StreamStub(_StubAdapter):
+            def stream_prompt(self, message, **kwargs):
+                yield {"type": "tool_start", "tool": "v3_dossier", "toolCallId": "tc1"}
+                yield {"type": "tool_end", "tool": "v3_dossier", "toolCallId": "tc1", "isError": False}
+                yield {"type": "text_delta", "delta": "第一段"}
+                yield {"type": "text_delta", "delta": "第二段"}
+                yield {"type": "result", "ok": True, "answer": "第一段第二段", "tool_calls": [{"name": "v3_dossier"}]}
+
+        with mock.patch.object(pi_brain, "get_adapter", return_value=_StreamStub(ready=True)):
+            resp = self.client.post("/api/v3/brain/pi/chat", json={"message": "测试流式", "stream": True})
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn("text/event-stream", resp.headers.get("content-type", ""))
+            lines = [ln for ln in resp.text.splitlines() if ln.startswith("data:")]
+            self.assertGreaterEqual(len(lines), 5)
+            self.assertIn('"type": "text_delta"', resp.text)
+            self.assertIn('"type": "tool_start"', resp.text)
+            self.assertIn("第一段第二段", resp.text)
+
+    def test_publish_pi_report_writes_canonical_sources_and_urls(self):
+        # 先落盘一条 dossier 供自动抽取来源
+        v3_db.init_db(self.home)
+        v3_db.append_event(self.home, "dossiers", {
+            "id": "DOS-PUB-1",
+            "dossier_id": "DOS-PUB-1",
+            "ticker": "SH.600519",
+            "market": "SH",
+            "as_of": "2026-01-28",
+            "dimensions": {
+                "market": {"ok": True, "source": "akshare", "as_of": "2026-01-28", "summary": "最新收盘 1500"},
+            },
+        })
+        res = self.client.post("/api/v3/brain/pi/publish", json={
+            "ticker": "SH.600519",
+            "rating": "Overweight",
+            "report": "# 茅台单大脑综合研报\n\n核心结论：量价与基本面共振。",
+            "dossier_id": "DOS-PUB-1",
+        })
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertTrue(body["ok"], body)
+        self.assertEqual(body["report"]["rating"], "BUY")
+        self.assertEqual(body["report"]["rating_label"], "买入")
+        self.assertTrue(body["pdf_url"].startswith("/api/v3/research/report.pdf?id="))
+        self.assertEqual(body["report"]["sources"][0]["name"], "akshare")
+        self.assertIn("DOS-PUB-1:market", body["report"]["sources"][0]["reference"])
+
+    def test_claude_code_adapter_executes_readonly_cli_and_switches_via_config(self):
+        seen_argv = []
+
+        def fake_runner(argv, timeout):
+            seen_argv.extend(argv)
+            return 0, '{"is_error": false, "result": "Claude 只读研判结论"}', ""
+
+        adapter = pi_brain.ClaudeCodeAdapter(home=self.home, runner=fake_runner)
+        out = adapter.run_prompt("分析 NVDA")
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["answer"], "Claude 只读研判结论")
+        self.assertIn("--disallowedTools", seen_argv)
+        self.assertIn("Bash,Edit,Write,NotebookEdit", seen_argv)
+
+        pi_brain.save_brain_config(self.home, {"adapter": "claude-code"})
+        self.assertIsInstance(pi_brain.get_adapter(self.home), pi_brain.ClaudeCodeAdapter)
+
 
 class PiRpcIntegrationTests(unittest.TestCase):
     """验证真实 `pi --mode rpc` 进程启动、JSONL 握手（get_state / get_available_models）与安全退出。"""

@@ -19,8 +19,12 @@ import asyncio
 import concurrent.futures
 import math
 import time
+import urllib.parse
+import urllib.request
 import uuid
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
@@ -337,11 +341,12 @@ def _collect_capital(v3_run, norm_ticker, market, depth, ext_deps):
                        summary=summary, data={"parts": parts, "errors": errors}, ms=ms)
 
 
-def _collect_fundamentals(v3_run, norm_ticker, base_deps, home=None):
+def _collect_fundamentals(v3_run, norm_ticker, base_deps, home=None, market="SH"):
     t0 = time.monotonic()
+    query_ticker = _bare_code(norm_ticker) if market == "US" else norm_ticker
     try:
         sec = v3_sources.SecSource(base_deps, home=home or getattr(base_deps, "home", None))
-        res = v3_sources.financials_with_chain(sec, base_deps, v3_run, norm_ticker, "income", 4)
+        res = v3_sources.financials_with_chain(sec, base_deps, v3_run, query_ticker, "income", 4)
     except Exception as error:  # noqa: BLE001
         return _dim_result("fundamentals", ok=False, status="missing",
                            error={"code": "fundamentals/failed", "message": str(error)[:240]},
@@ -373,15 +378,41 @@ def _collect_fundamentals(v3_run, norm_ticker, base_deps, home=None):
                        summary=summary, data={"statements": compact, "chain": res.get("chain"), "stale": res.get("stale")}, ms=ms)
 
 
-def _collect_quant(v3_run, norm_ticker, bars, depth):
+_PEER_FALLBACKS = {
+    "SH": ("SH.600519", "SH.600036", "SH.601318", "SH.600000"),
+    "HK": ("HK.00700", "HK.09988", "HK.03690", "HK.00941"),
+    "US": ("US.NVDA", "US.AAPL", "US.MSFT", "US.AMZN"),
+}
+
+
+def _factor_peer_basket(norm_ticker, market, home):
+    """quantwb/factors 要求 2..8 只标的横截面，自动补齐同市场参考标的。"""
+    peers = [norm_ticker]
+    try:
+        uni = v3_universe.resolve_universe(market, home=home)
+        cand = uni.get("tickers") if isinstance(uni, dict) else (uni if isinstance(uni, list) else [])
+    except Exception:  # noqa: BLE001
+        cand = []
+    for sym in list(cand or []) + list(_PEER_FALLBACKS.get(market, ())):
+        code = str(sym or "").strip().upper()
+        if code and code not in peers:
+            peers.append(code)
+        if len(peers) >= 4:
+            break
+    return peers
+
+
+def _collect_quant(v3_run, norm_ticker, bars, depth, *, market="SH", home=None):
     t0 = time.monotonic()
     parts = {}
     sources = []
     errors = []
 
-    fac = v3_run("factors", {"tickers": [norm_ticker], "window": 60})
+    peer_basket = _factor_peer_basket(norm_ticker, market, home)
+    fac = v3_run("factors", {"tickers": peer_basket, "window": 120})
     if isinstance(fac, dict) and fac.get("ok") and fac.get("value"):
-        parts["factors"] = fac.get("value")
+        fval = fac.get("value")
+        parts["factors"] = {"basket": peer_basket, "snapshot": fval}
         sources.append("quantwb/factors")
     elif isinstance(fac, dict) and fac.get("error"):
         errors.append({"part": "factors", "error": fac["error"]})
@@ -447,11 +478,11 @@ def _collect_macro_events(v3_run, home, norm_ticker, market, depth, ext_deps):
     errors = []
 
     try:
-        cal = v3_market_calendar.markets_calendar(home, markets=(market,))
+        cal = v3_market_calendar.calendar_payload(markets=market, home=home)
         if isinstance(cal, dict) and cal.get("ok"):
             markets_map = cal.get("markets") or {}
             parts["calendar"] = markets_map.get(market) or markets_map
-            sources.append(cal.get("source") or "v3_market_calendar")
+            sources.append("v3_market_calendar")
     except Exception as error:  # noqa: BLE001
         errors.append({"part": "calendar", "error": {"code": "calendar/failed", "message": str(error)[:200]}})
 
@@ -480,22 +511,64 @@ def _collect_macro_events(v3_run, home, norm_ticker, market, depth, ext_deps):
         return _dim_result("macro_events", ok=False, status="missing",
                            error={"code": "macro_events/unavailable", "message": "日历、事件与宏观均不可用", "details": errors},
                            summary="宏观与事件不可用", ms=ms)
-    session_state = ((parts.get("calendar") or {}).get("session") if isinstance(parts.get("calendar"), dict) else None) or "—"
+    cal_obj = parts.get("calendar") if isinstance(parts.get("calendar"), dict) else {}
+    session_state = cal_obj.get("label") or cal_obj.get("session") or "—"
     status = "ok" if not errors else "degraded"
     summary = f"市场时段 {session_state}，已取 {', '.join(parts.keys())}"
     return _dim_result("macro_events", ok=True, status=status, source=" + ".join(sources), as_of=_utc_now(),
                        summary=summary, data={"parts": parts, "errors": errors}, ms=ms)
 
 
+def _yahoo_rss_symbol(norm_ticker, market):
+    bare = _bare_code(norm_ticker)
+    if market == "HK":
+        trimmed = bare.lstrip("0") or "0"
+        return f"{trimmed.zfill(4)}.HK"
+    return bare
+
+
+def _fetch_yahoo_rss_news(norm_ticker, market, limit=12, timeout=8.0):
+    sym = _yahoo_rss_symbol(norm_ticker, market)
+    url = f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={urllib.parse.quote(sym)}&region=US&lang=en-US"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (QuantBrain/1.0)"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read()
+    root = ET.fromstring(raw)
+    rows = []
+    for item in root.findall(".//item")[:limit]:
+        title = (item.findtext("title") or "").strip()
+        if not title:
+            continue
+        pub_raw = (item.findtext("pubDate") or "").strip()
+        pub_iso = _utc_now()
+        if pub_raw:
+            try:
+                pub_iso = parsedate_to_datetime(pub_raw).astimezone(timezone.utc).isoformat(timespec="seconds")
+            except Exception:  # noqa: BLE001
+                pub_iso = pub_raw
+        rows.append({
+            "title": title,
+            "published_at": pub_iso,
+            "source": "yahoo/rss",
+            "url": (item.findtext("link") or "").strip(),
+        })
+    return {
+        "ok": bool(rows),
+        "source": "yahoo/rss",
+        "as_of": rows[0]["published_at"] if rows else _utc_now(),
+        "rows": rows,
+        "error": None if rows else {"code": "yahoo/rss-empty", "message": f"Yahoo RSS 未返回 {sym} 资讯"},
+    }
+
+
 def _collect_news_sentiment(norm_ticker, market, base_deps):
     t0 = time.monotonic()
     bare = _bare_code(norm_ticker)
-    if market != "SH":
-        return _dim_result("news_sentiment", ok=False, status="missing",
-                           error={"code": "news/market-not-covered", "message": f"当前免密资讯通道主要覆盖 A 股（{market} 需在会话中补充外部资讯源）"},
-                           summary=f"{market} 市场个股资讯通道未覆盖", ms=(time.monotonic() - t0) * 1000)
     try:
-        news_env = v3_sources.fetch_news(base_deps, bare, limit=12)
+        if market == "SH":
+            news_env = v3_sources.fetch_news(base_deps, bare, limit=12)
+        else:
+            news_env = _fetch_yahoo_rss_news(norm_ticker, market, limit=12)
     except Exception as error:  # noqa: BLE001
         return _dim_result("news_sentiment", ok=False, status="missing",
                            error={"code": "news/failed", "message": str(error)[:240]},
@@ -806,7 +879,7 @@ def build_dossier(v3_run, home, *, ticker="", market=None, depth="full", save=Tr
     with concurrent.futures.ThreadPoolExecutor(max_workers=7) as pool:
         fut_market = pool.submit(_collect_market, v3_run, norm_ticker, norm_market, depth_norm, ext_deps)
         fut_capital = pool.submit(_collect_capital, v3_run, norm_ticker, norm_market, depth_norm, ext_deps)
-        fut_fund = pool.submit(_collect_fundamentals, v3_run, norm_ticker, base_deps, home)
+        fut_fund = pool.submit(_collect_fundamentals, v3_run, norm_ticker, base_deps, home, norm_market)
         fut_macro = pool.submit(_collect_macro_events, v3_run, home, norm_ticker, norm_market, depth_norm, ext_deps)
         fut_news = pool.submit(_collect_news_sentiment, norm_ticker, norm_market, base_deps)
         fut_acct = pool.submit(_collect_account_risk, v3_run, norm_ticker)
@@ -814,7 +887,7 @@ def build_dossier(v3_run, home, *, ticker="", market=None, depth="full", save=Tr
 
         market_dim, bars = fut_market.result()
         dimensions["market"] = market_dim
-        fut_quant = pool.submit(_collect_quant, v3_run, norm_ticker, bars, depth_norm)
+        fut_quant = pool.submit(_collect_quant, v3_run, norm_ticker, bars, depth_norm, market=norm_market, home=home)
 
         dimensions["capital"] = fut_capital.result()
         dimensions["fundamentals"] = fut_fund.result()
@@ -904,8 +977,24 @@ def list_dossiers(home, *, ticker=None, market=None, limit=20):
     }
 
 
+def get_dossier(home, dossier_id):
+    """按 dossier_id 读取单条已落盘的完整 8 维证据包详情。"""
+    want = str(dossier_id or "").strip()
+    if not want:
+        return {"ok": False, "error": {"code": "dossier/bad-id", "message": "id 必填"}}
+    try:
+        v3_db.init_db(home)
+        rows = v3_db.list_events(home, "dossiers", limit=200)
+    except Exception as error:  # noqa: BLE001
+        return {"ok": False, "error": {"code": "dossier/db-failed", "message": str(error)[:240]}}
+    for row in rows:
+        if isinstance(row, dict) and (row.get("dossier_id") == want or row.get("id") == want):
+            return {"ok": True, "dossier": row, "source": "v3_db/dossiers", "as_of": _utc_now()}
+    return {"ok": False, "error": {"code": "dossier/not-found", "message": f"未找到证据包：{want}"}}
+
+
 def register(app, v3_run, home):
-    """注册 ``/api/v3/dossier`` 与 ``/api/v3/dossiers``。"""
+    """注册 ``/api/v3/dossier``、``/api/v3/dossiers`` 与 ``/api/v3/dossiers/detail``。"""
 
     @app.get("/api/v3/dossier")
     async def v3_dossier(
@@ -930,4 +1019,9 @@ def register(app, v3_run, home):
             list_dossiers, home,
             ticker=ticker or None, market=market or None, limit=limit,
         )
+        return JSONResponse(status_code=200, content=result)
+
+    @app.get("/api/v3/dossiers/detail")
+    async def v3_dossiers_detail(id: str = ""):
+        result = await asyncio.to_thread(get_dossier, home, id)
         return JSONResponse(status_code=200, content=result)

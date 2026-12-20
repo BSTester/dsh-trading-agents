@@ -167,6 +167,7 @@ WRITE_TOOL_PREFIXES = (
     "v3_brain_pi_config",       # 保存 Pi 大脑模型/思考等级配置
     "v3_brain_pi_analyze",      # 触发 Pi 单大脑分析（不得回喂给会话递归调用）
     "v3_brain_pi_chat",         # 触发 Pi 单大脑对话（不得回喂给会话递归调用）
+    "v3_brain_pi_publish",      # 将 Pi 单大脑分析报告一键发布到工作台研报 store
     "admin_cancel",      # admin_cancel_run / admin_cancel_stale
     "admin_prune",       # admin_prune_runs
 )
