@@ -1,10 +1,10 @@
 // V3 工作台「研究报告」页（Ant Design Pro）——研报的**查看**入口。
 //
 // 能力边界（与仓库纪律一致，页面内也写明）：
-//   * **生成**研报走 Harness 对话：skills/trading-agents（12 角色 / 6 阶段）→
+//   * **生成**研报走单大脑全维分析（skills/quant-analysis + Pi 单大脑工作台 / Harness 对话）→
 //     research_publish(run_id, ticker, rating, report, sources) 落工作台 store；
 //     值勤队列（daily_brief / factor_patrol / mining_round）由 install/research-duty.timer
-//     驱动 `dsh --profile headless` 消费。本页**不提供生成入口**（避免出现第二套指令入口）。
+//     驱动 `dsh --profile headless` 消费。本页只读展示已发布研报、8 维证据包与值勤队列。
 //   * 本页只读展示：研报（markdown 正文 + 来源）、研究 run、量化预览、活动流、值勤队列。
 // 数据：GET /api/v3/research（工作台快照：runs/reports/previews/activity）
 //      GET /api/v3/research/tasks（值勤队列，HTTP-only 读端点）
@@ -68,6 +68,8 @@ export default function ResearchPage() {
   // 研报 / 研究 run / 值勤队列都按当前市场取（显式带 market；该市场没有研报是空态，不是「无数据源」）
   const research = useV3("research", { market });
   const tasks = useV3("research/tasks", { market });
+  const dossiers = useV3("dossiers", { market, limit: 20 }, [market]);
+  const dossierRows = Array.isArray(dossiers.value?.items) ? dossiers.value.items : [];
   const [selectedId, setSelectedId] = React.useState(null);
   // 筛选：标的 / 评级 / 时间范围 / 关键词（只作用于列表与导出目标，不改动后端数据）
   const [filters, setFilters] = React.useState({ ticker: null, rating: null, range: null, keyword: "" });
@@ -178,12 +180,12 @@ export default function ResearchPage() {
       ) : null}
 
       <Alert type="info" showIcon
-        message={`研报由 Harness 对话生成，本页只读查看 · 当前市场：${marketLabel(market)}`}
+        message={`研报由单大脑全维分析（Pi 大脑 / Harness）生成，本页只读查看 · 当前市场：${marketLabel(market)}`}
         description={
           <Text type="secondary" style={{ fontSize: 12 }}>
-            「出一份研报 / 深度分析某标的」在对话里由 trading-agents 技能执行（12 角色 / 6 阶段：4 分析师 →
-            多空辩论 → 研究经理裁决 → 交易员提案 → 风控辩论 → 组合经理终审），终审后经
-            <Text code>research_publish</Text>落库；本页只展示已发布结果与量化预览，不提供生成按钮、不下单、不启用策略。
+            「出一份研报 / 深度分析某标的」由 <Text code>quant-analysis</Text> 技能与「决策大脑」页的 Pi 单大脑工作台执行
+            （并发采集 8 维全量证据包 + 跨维度冲突矩阵 + 单大脑综合研判与反向证伪，已移除 12 角色辩论），成文后经
+            <Text code>research_publish</Text> 落库；本页只展示已发布结果与量化预览，不下单、不启用策略。
             研报 / 研究 run 按标的所属市场过滤（显式带 <Text code>market={market}</Text>），值勤队列按 <Text code>task.market</Text> 过滤；
             该市场没有研报是空态（不是「无数据源」），切换页头市场即可查看其它市场。
           </Text>
@@ -253,7 +255,7 @@ export default function ResearchPage() {
             <Table
               size="small" rowKey={(row) => row.id} loading={research.loading}
               dataSource={filtered} pagination={false}
-              locale={{ emptyText: <Empty imageStyle={{ display: "none" }} description={`${marketLabel(market)} 暂无已发布研报（研报按标的所属市场过滤，不是「无数据源」；可在对话里让 trading-agents 出一份，或切换市场查看其它市场）`} /> }}
+              locale={{ emptyText: <Empty imageStyle={{ display: "none" }} description={`${marketLabel(market)} 暂无已发布研报（研报按标的所属市场过滤，不是「无数据源」；可在「决策大脑」页或对话里运行 quant-analysis 生成，或切换市场查看其它市场）`} /> }}
               onRow={(row) => ({ onClick: () => setSelectedId(row.id), style: { cursor: "pointer" } })}
               columns={[
                 { title: "标的", dataIndex: "ticker", width: 110 },
@@ -364,6 +366,22 @@ export default function ResearchPage() {
           </ProCard>
         </Col>
       </Row>
+
+      <ProCard title="已落盘 8 维全量证据包（/api/v3/dossiers）" bordered
+        extra={<Typography.Link onClick={() => dossiers.refresh()}>刷新</Typography.Link>}>
+        <Table size="small" rowKey={(row) => row.dossier_id} loading={dossiers.loading} dataSource={dossierRows} pagination={{ pageSize: 6 }}
+          locale={{ emptyText: `${marketLabel(market)} 尚无已落盘证据包（可在「决策大脑」页一键采集）` }}
+          columns={[
+            { title: "证据包 ID", dataIndex: "dossier_id", width: 210, render: (v) => <Text code>{v}</Text> },
+            { title: "标的", dataIndex: "ticker", width: 110, render: (v) => <Text strong>{v}</Text> },
+            { title: "深度", dataIndex: "depth", width: 80, render: (v) => <Tag color={v === "full" ? "blue" : "default"}>{v}</Tag> },
+            { title: "覆盖率", width: 95, render: (_, row) => `${Math.round((row.coverage?.score || 0) * 100)}%` },
+            { title: "冲突预警", dataIndex: "conflict_count", width: 95, render: (v) => <Tag color={v > 0 ? "warning" : "success"}>{v ?? 0} 条</Tag> },
+            { title: "as_of", dataIndex: "as_of", width: 110 },
+            { title: "采集时间", dataIndex: "created_at", width: 165, render: (v) => fmt.stamp(v) },
+          ]} />
+        <MarketNote source={`GET /api/v3/dossiers?market=${market}`} extra={`${dossierRows.length} 条`} style={{ display: "block", marginTop: 4 }} />
+      </ProCard>
 
       <ProCard title="值勤研究队列（daily_brief / factor_patrol / mining_round）" bordered
         extra={<Text type="secondary" style={{ fontSize: 11 }}>消费入口：install/research-duty.timer → dsh --profile headless</Text>}>

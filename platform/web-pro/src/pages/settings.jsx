@@ -1074,7 +1074,7 @@ export default function SettingsPage() {
         }
       >
         <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-          口径：统一授权中心（Tushare token 等）为全局口径（不按市场拆分）——凭据按账号 / 环境注入，同一份凭据服务全部市场。
+          口径：统一授权中心（本地凭据表）为全局口径（不按市场拆分）——凭据按账号 / 环境注入，同一份凭据服务全部市场；除富途授权外，平台数据源均采用免密钥公开端点。
         </Text>
         {credentials.error ? (
           <NoSource what="凭据状态" why={`/api/v3/credentials 取数失败：${credentials.error}`} type="error" />
@@ -1496,7 +1496,7 @@ export default function SettingsPage() {
 
       <Modal
         open={clearOpen}
-        title="清除页面配置的 Tushare token"
+        title="清除页面配置的本地凭据"
         okText="确认清除"
         cancelText="取消"
         okButtonProps={{ danger: true }}

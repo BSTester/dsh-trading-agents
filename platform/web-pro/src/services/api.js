@@ -73,6 +73,16 @@ export async function getV3(path, params = {}, { refresh = false } = {}) {
   return parse(response);
 }
 
+/** POST /api/v3/<path>（研究/配置/单大脑分析等非交易写端点，只在人工点击后调用） */
+export async function postV3(path, payload = {}) {
+  const response = await fetch(`/api/v3/${path}`, {
+    method: "POST",
+    headers: authHeaders({ "content-type": "application/json" }),
+    body: JSON.stringify(payload ?? {}),
+  });
+  return parse(response);
+}
+
 /** POST /api/wb/<tool>（空载荷=读状态，带载荷=写）→ 信封 */
 export async function postWb(tool, payload = {}) {
   const response = await fetch(`/api/wb/${tool}`, {

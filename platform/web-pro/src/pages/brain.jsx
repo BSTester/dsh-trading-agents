@@ -28,6 +28,7 @@ import { ProCard } from "@ant-design/pro-components";
 import { fmt, noSourceText, useV3 } from "../services/api.js";
 import { useMarket, marketTicker } from "../services/marketContext.jsx";
 import { BarList } from "../components/charts.jsx";
+import PiBrainWorkbench from "../components/PiBrainWorkbench.jsx";
 
 const { Text, Title } = Typography;
 
@@ -500,7 +501,7 @@ export default function BrainPage() {
         extra={
           <Space size={12} wrap>
             <Text type="secondary" style={{ fontSize: 12 }}>
-              平台是身体，DeepSeek Harness 是决策大脑 · 一次决策的完整推理：观察 → 推理 → 行动 → 反馈
+              Pi 单大脑全维量化分析（8 维真实证据包 + 确定性冲突矩阵 + T+5/T+20 事后校准）· 研究侧永不下单
             </Text>
             <Badge status={mode === "live" ? "error" : "processing"} text={mode === "live" ? "LIVE 实盘" : mode ? "SIM 模拟盘" : "模式未知"} />
             <Text style={{ ...MONO, fontSize: 12 }}>权益 {fmt.money(ov && ov.equity && ov.equity.current)}</Text>
@@ -526,6 +527,9 @@ export default function BrainPage() {
           {`口径：页头权益与三通道 State 为全局口径（不按市场拆分，权益来自单一台账）；本页按当前市场 ${label} ${market} 过滤的是决策结论 / 提案与因子证据。`}
         </Text>
       </ProCard>
+
+      {/* Pi 单大脑全维量化综合分析工作台 */}
+      <PiBrainWorkbench />
 
       {/* 市场取数失败（含 market/no-universe）如实展示：只标注原因，不用旧市场数据顶替 */}
       {brainError || strategyError || factorsError ? (

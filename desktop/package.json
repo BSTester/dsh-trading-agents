@@ -1,0 +1,54 @@
+{
+  "name": "dsh-quant-desktop",
+  "version": "1.0.0",
+  "description": "单大脑全维量化投研与交易桌面端（Electron + 本地 FastAPI 工作台 + Pi 单大脑）",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win",
+    "dist:dir": "electron-builder --dir"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "ai.dsh.quant-workbench",
+    "productName": "Quant Brain Workbench",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../platform",
+        "to": "platform",
+        "filter": [
+          "server/**",
+          "web-pro/dist/**",
+          "pi-brain/**"
+        ]
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.finance",
+      "target": [
+        "dmg",
+        "zip"
+      ]
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    }
+  }
+}
