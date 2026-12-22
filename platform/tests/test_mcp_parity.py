@@ -317,13 +317,18 @@ class RouteParityTests(unittest.TestCase):
                           "/api/v3/credentials",
                           "/api/v3/calibration/record", "/api/v3/calibration/evaluate",
                           "/api/v3/brain/pi/config", "/api/v3/brain/pi/analyze",
-                          "/api/v3/brain/pi/chat", "/api/v3/brain/pi/publish"})
+                          "/api/v3/brain/pi/chat", "/api/v3/brain/pi/publish",
+                          "/api/v3/brain/pi/auth/login", "/api/v3/brain/pi/auth/submit",
+                          "/api/v3/brain/pi/auth/cancel", "/api/v3/brain/pi/auth/logout",
+                          "/api/v3/paper/order", "/api/v3/paper/cancel",
+                          "/api/v3/paper/config", "/api/v3/paper/reset",
+                          "/api/v3/paper/opportunity", "/api/v3/paper/scan-opportunities"})
         for path in v3_mcp.NON_READONLY_PATHS:
             self.assertIn(path, self.bridge.paths, path)
 
     def test_no_trade_endpoint_is_bridged(self):
-        """桥里绝不能出现交易写端点（下单/改单/撤单/切模式/执行计划）。"""
-        forbidden = ("trade", "switch-mode", "plan-execute", "confirm-decide", "sim_trade")
+        """桥里绝不能出现实盘或富途下单写端点（切实盘模式/富途下单/实盘审批）。"""
+        forbidden = ("switch-mode", "plan-execute", "confirm-decide", "sim_trade", "futu_order")
         for path in self.bridge.paths:
             lowered = path.lower()
             self.assertFalse(any(token in lowered for token in forbidden), path)
@@ -473,6 +478,9 @@ class ReadonlySurfaceParityTests(unittest.TestCase):
             ro_routes = [route for route in app.routes
                          if getattr(route, "path", "") == "/mcp/ro"]
             self.assertEqual(len(ro_routes), 1)
+            chat_routes = [route for route in app.routes
+                           if getattr(route, "path", "") == "/mcp/chat"]
+            self.assertEqual(len(chat_routes), 1)
             route_paths = sorted({route.path for route in app.routes
                                   if getattr(route, "path", "").startswith("/api/v3/")})
             # 同一个推导式照常成立（本模块第 1 层的那套断言，一字未改）
@@ -484,6 +492,7 @@ class ReadonlySurfaceParityTests(unittest.TestCase):
             expected = list(mcp_discovery.DIRECT_KEEP) + list(mcp_discovery.PROXY_NAMES)
             self.assertEqual(registered_names(app.state.mcp), expected)
             self.assertEqual(registered_names(app.state.mcp_ro), expected)
+            self.assertEqual(registered_names(app.state.mcp_chat), expected)
             # 只读面的目录与 /mcp 面目录是同一份（同一实现、同一目录）
             self.assertEqual(set(app.state.mcp_ro_discovery.catalog),
                              set(app.state.mcp_discovery.catalog))

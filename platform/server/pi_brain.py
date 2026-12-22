@@ -9,7 +9,8 @@
     Kimi、Qwen、OpenRouter 等就绪状态（绝不回显任何 token/key）；
   * **双层安全边界**：启动 ``pi --mode rpc`` 时强制带 ``--no-builtin-tools`` 关闭内置
     ``read/write/edit/bash``，同时加载 ``platform/pi-brain/extensions/quant-safety.ts``
-    单调拦截一切写/交易工具，只允许访问只读证据包与 ``/mcp/ro``；
+    单调拦截本地命令/改文件、富途实盘下单与实盘模式；对话经 ``/mcp/chat`` 读取工作台
+    全部数据并执行本地模拟盘操作；
   * **证据先行的单大脑分析（``/api/v3/brain/pi/analyze``）**：先跑确定性 8 维并发聚合
     ``v3_dossier.build_dossier``；若 Pi 有已鉴权模型则把完整证据包 + 冲突矩阵送入单大脑做
     综合研判与反向证伪；若尚未登录任何 AI 账户，则原样返回真实 8 维证据包并明确告知
@@ -34,7 +35,7 @@ from pathlib import Path
 from fastapi import Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from server import store_access, v3_calibration, v3_dossier
+from server import paper_autotrade, store_access, v3_calibration, v3_dossier
 
 __all__ = [
     "BrainAdapter",
@@ -233,13 +234,13 @@ def _resolve_pi_agent_dir(config: dict | None = None) -> Path:
 
 
 def ensure_pi_mcp_config(home, config: dict | None = None, *, base_url: str | None = None) -> dict:
-    """安全同步 Pi 用户级 ``mcp.json``，仅 upsert ``quant-platform-ro`` 而不改动用户既有 MCP 项。"""
+    """安全同步 Pi 用户级 ``mcp.json``，仅 upsert 对话面而不改动用户既有 MCP 项。"""
     agent_dir = _resolve_pi_agent_dir(config)
     mcp_file = agent_dir / "mcp.json"
     platform_url = (base_url or os.environ.get("QUANT_PLATFORM_URL") or "http://127.0.0.1:8397").rstrip("/")
     entry: dict = {
-        "url": f"{platform_url}/mcp/ro",
-        "description": "Quant Platform V3 只读量化研究数据面（8维证据包/因子/行情/校准，禁止下单与修改）",
+        "url": f"{platform_url}/mcp/chat",
+        "description": "Quant Platform V3 Agent 对话面（工作台全部只读数据 + 本地模拟盘操作；禁止富途实盘与凭据写入）",
     }
     if _read_workbench_token(home):
         # 仅写入环境变量占位符，绝不把明文 token 写入 mcp.json
@@ -259,7 +260,8 @@ def ensure_pi_mcp_config(home, config: dict | None = None, *, base_url: str | No
         servers = {}
     else:
         servers = dict(servers)
-    servers["quant-platform-ro"] = entry
+    servers.pop("quant-platform-ro", None)
+    servers["quant-platform-chat"] = entry
     merged = {**existing, "mcpServers": servers}
 
     try:
@@ -769,7 +771,7 @@ class PiBrainAdapter(BrainAdapter):
                 "builtin_tools_disabled": True,
                 "extension": str(SAFETY_EXTENSION),
                 "extension_present": SAFETY_EXTENSION.is_file(),
-                "mcp_surface": "/mcp/ro",
+                "mcp_surface": "/mcp/chat",
                 "mcp_config": mcp_info,
                 "multi_agent_debate": False,
             },
@@ -870,7 +872,7 @@ class ClaudeCodeAdapter(BrainAdapter):
             "safety": {
                 "builtin_tools_disabled": True,
                 "disallowed_tools": ["Bash", "Edit", "Write", "NotebookEdit"],
-                "mcp_surface": "/mcp/ro",
+                "mcp_surface": "/mcp/chat",
                 "multi_agent_debate": False,
             },
             "note": "可选通道：使用本机未修改的官方 Claude Code CLI 执行无写工具只读研判。",
@@ -1133,8 +1135,8 @@ def analyze_with_pi(v3_run, home, payload, *, adapter: BrainAdapter | None = Non
             "brain_ready": False,
             "brain_notice": (
                 "已采集证据包与冲突矩阵；当前尚未登录任何 AI 订阅或配置 API Key，"
-                "请先执行如 `pi auth login openai`（ChatGPT 订阅）或 `pi auth login google-ai-ultra`（Gemini 订阅）"
-                "后即可启用综合研判。"
+                "请先到工作台「接入与授权」页完成 Pi 登录（也可在决策大脑的渠道配置里操作），"
+                "登录成功后即可启用综合研判。"
             ),
             "dossier": dossier,
             "analysis": None,
@@ -1182,6 +1184,15 @@ def analyze_with_pi(v3_run, home, payload, *, adapter: BrainAdapter | None = Non
         if rec_res.get("ok"):
             cal_rec = rec_res.get("record")
 
+    auto_trade = None
+    if structured is not None and payload.get("auto_trade", True) is not False:
+        try:
+            auto_trade = paper_autotrade.process_brain_decision(
+                home, dossier, structured, v3_run=v3_run
+            )
+        except Exception as auto_err:  # noqa: BLE001
+            auto_trade = {"ok": False, "error": str(auto_err)[:200]}
+
     return {
         "ok": True,
         "mode": "full_synthesis",
@@ -1194,6 +1205,7 @@ def analyze_with_pi(v3_run, home, payload, *, adapter: BrainAdapter | None = Non
         },
         "structured_decision": structured,
         "calibration_record": cal_rec,
+        "auto_trade": auto_trade,
         "source": "platform/v3_dossier + pi_brain",
         "as_of": _utc_now(),
     }
@@ -1323,4 +1335,58 @@ def register(app, v3_run, home):
                 "ok": False, "error": {"code": "pi-brain/bad-json", "message": str(error)[:200]},
             })
         result = await asyncio.to_thread(publish_pi_report, home, body)
+        return JSONResponse(status_code=200, content=result)
+
+    async def _pi_auth_body(request: Request):
+        try:
+            body = await request.json()
+        except Exception as error:  # noqa: BLE001
+            return None, JSONResponse(status_code=200, content={
+                "ok": False, "error": {"code": "pi-auth/bad-json", "message": str(error)[:200]},
+            })
+        if not isinstance(body, dict):
+            return None, JSONResponse(status_code=200, content={
+                "ok": False, "error": {"code": "pi-auth/bad-json", "message": "请求体必须是 JSON 对象"},
+            })
+        return body, None
+
+    @app.get("/api/v3/brain/pi/auth")
+    async def v3_brain_pi_auth(check_providers: bool = True):
+        from server.pi_auth import get_manager
+        result = await asyncio.to_thread(get_manager(home).status, check_providers=check_providers)
+        return JSONResponse(status_code=200, content=result)
+
+    @app.post("/api/v3/brain/pi/auth/login")
+    async def v3_brain_pi_auth_login(request: Request):
+        from server.pi_auth import get_manager
+        body, error = await _pi_auth_body(request)
+        if error is not None:
+            return error
+        result = await asyncio.to_thread(
+            get_manager(home).start_login, body.get("provider"), body.get("method"))
+        return JSONResponse(status_code=200, content=result)
+
+    @app.post("/api/v3/brain/pi/auth/submit")
+    async def v3_brain_pi_auth_submit(request: Request):
+        from server.pi_auth import get_manager
+        body, error = await _pi_auth_body(request)
+        if error is not None:
+            return error
+        # 提交值只写入伪终端，响应里绝不回显。
+        result = await asyncio.to_thread(get_manager(home).submit, body.get("value"))
+        return JSONResponse(status_code=200, content=result)
+
+    @app.post("/api/v3/brain/pi/auth/cancel")
+    async def v3_brain_pi_auth_cancel():
+        from server.pi_auth import get_manager
+        result = await asyncio.to_thread(get_manager(home).cancel)
+        return JSONResponse(status_code=200, content=result)
+
+    @app.post("/api/v3/brain/pi/auth/logout")
+    async def v3_brain_pi_auth_logout(request: Request):
+        from server.pi_auth import get_manager
+        body, error = await _pi_auth_body(request)
+        if error is not None:
+            return error
+        result = await asyncio.to_thread(get_manager(home).logout, body.get("provider"))
         return JSONResponse(status_code=200, content=result)

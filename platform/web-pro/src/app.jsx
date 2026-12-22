@@ -1,15 +1,18 @@
 // V3 工作台（Ant Design Pro 版）外壳：菜单分组与设计稿一致（监控/研究/交易/系统），
-// 10 个页面按路由懒加载分包，支持 View Transitions 过渡、动态页面标题与无障碍焦点路由。
+// 页面按路由懒加载分包，支持 View Transitions 过渡、动态页面标题与无障碍焦点路由。
 // 路由用 hash（#/<key>），因此不需要服务端 SPA 回退。
 import React from "react";
 import { flushSync } from "react-dom";
 import { ProLayout } from "@ant-design/pro-components";
-import { Badge, Skeleton, Space, Tooltip, Typography } from "antd";
+import { Badge, Button, Skeleton, Space, Tooltip, Typography } from "antd";
 import { useV3 } from "./services/api.js";
 import { MarketPicker, MarketProvider } from "./services/marketContext.jsx";
+import FirstRunGuide, { useFirstRunGuide } from "./components/FirstRunGuide.jsx";
+import { GUIDE_STEPS, scrollGuideAnchor } from "./lib/first-run-guide.js";
 
 const OverviewPage = React.lazy(() => import("./pages/overview.jsx"));
 const BrainPage = React.lazy(() => import("./pages/brain.jsx"));
+const ChatPage = React.lazy(() => import("./pages/chat.jsx"));
 const MarketPage = React.lazy(() => import("./pages/market.jsx"));
 const StrategyPage = React.lazy(() => import("./pages/strategy.jsx"));
 const ResearchPage = React.lazy(() => import("./pages/research.jsx"));
@@ -24,6 +27,7 @@ const GROUPS = [
   { cat: "监控", items: [
     { key: "overview", name: "系统概览", element: <OverviewPage /> },
     { key: "brain", name: "决策大脑", element: <BrainPage /> },
+    { key: "chat", name: "Agent 对话", element: <ChatPage /> },
   ] },
   { cat: "研究", items: [
     { key: "market", name: "行情与信号", element: <MarketPage /> },
@@ -52,21 +56,29 @@ function prefersReducedMotion() {
     && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** 页头：统一市场切换 + 模式徽章 + 数据时点 */
-function HeaderExtra() {
-  const overview = useV3("overview", {});
-  const mode = overview.value?.mode ?? null;
+/** 页头：统一市场切换 + 本地模拟盘状态与自动交易徽章 + 数据时点（改走轻量 /api/v3/paper/account，消除慢 overview 重复调用） */
+function HeaderExtra({ onOpenGuide }) {
+  const paperRes = useV3("paper/account", {});
+  const paper = paperRes.value?.ok ? paperRes.value : null;
+  const autoOn = paper ? Boolean(paper.auto_trade_enabled ?? paper.config?.auto_trade_enabled) : true;
+  const equityText = paper && Number.isFinite(Number(paper.total_equity_base))
+    ? `¥${Number(paper.total_equity_base).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    : null;
+  const stamp = paper?.as_of || paper?.fx_rates?.USD?.as_of || null;
   return (
     <Space size="middle">
+      <Button size="small" onClick={onOpenGuide} aria-label="打开使用引导">
+        使用引导
+      </Button>
       <MarketPicker />
-      <Tooltip title="当前交易模式">
+      <Tooltip title="已移除实盘切换与富途下单；港/美/A 股共享本地 100,000 CNY 模拟资金池">
         <Badge
-          status={mode === "live" ? "error" : "processing"}
-          text={mode ? (mode === "live" ? "LIVE 实盘" : "SIM 模拟盘") : "模式未知"}
+          status={autoOn ? "processing" : "default"}
+          text={`本地模拟盘 · ${autoOn ? "自动交易开" : "自动交易关"}${equityText ? ` · ${equityText}` : ""}`}
         />
       </Tooltip>
       <Typography.Text type="secondary" style={{ fontSize: 12, fontVariantNumeric: "tabular-nums" }}>
-        {overview.value?.generated_at ? `数据时点 ${String(overview.value.generated_at).slice(0, 19)}` : "数据时点 —"}
+        {stamp ? `数据时点 ${String(stamp).replace("T", " ").slice(0, 19)}` : "数据时点 —"}
       </Typography.Text>
     </Space>
   );
@@ -76,6 +88,7 @@ export default function Shell() {
   const [key, setKey] = React.useState(currentKey());
   const activeKeyRef = React.useRef(key);
   const mainRef = React.useRef(null);
+  const guide = useFirstRunGuide();
 
   const navigateTo = React.useCallback((nextKey, { updateHash = true } = {}) => {
     if (!PAGES.some((p) => p.key === nextKey)) return;
@@ -119,6 +132,13 @@ export default function Shell() {
     document.title = `${page.name} · 量化决策平台 V3`;
   }, [page.name]);
 
+  React.useEffect(() => {
+    if (!guide.open) return undefined;
+    const step = GUIDE_STEPS[guide.state.step];
+    if (step?.page) navigateTo(step.page);
+    return scrollGuideAnchor(step?.anchor);
+  }, [guide.open, guide.state.step, navigateTo]);
+
   return (
     <MarketProvider>
       <a
@@ -160,7 +180,7 @@ export default function Shell() {
             </a>
           );
         }}
-        avatarProps={{ render: () => <HeaderExtra /> }}
+        avatarProps={{ render: () => <HeaderExtra onOpenGuide={() => guide.openGuide(0)} /> }}
         footerRender={false}
       >
         <main
@@ -175,6 +195,15 @@ export default function Shell() {
           </React.Suspense>
         </main>
       </ProLayout>
+      <FirstRunGuide
+        open={guide.open}
+        step={guide.state.step}
+        currentPage={page.key}
+        onStepChange={guide.setStep}
+        onNavigate={navigateTo}
+        onSkip={() => guide.closeAs("skipped")}
+        onFinish={() => guide.closeAs("done")}
+      />
     </MarketProvider>
   );
 }

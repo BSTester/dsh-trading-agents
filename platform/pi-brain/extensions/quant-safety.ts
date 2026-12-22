@@ -1,7 +1,8 @@
 // Pi Brain 量化安全与证据聚合扩展（运行在 @earendil-works/pi-coding-agent 进程内）。
 //
 // 职责：
-//   1. 硬拦截所有本地危险工具（bash/write/edit）及全部交易/审批/凭据写工具（fail-closed）；
+//   1. 硬拦截本地危险工具（bash/write/edit）、富途实盘下单、实盘模式与凭据写入；
+//      本地模拟盘下单/撤单/开关/重置走平台 /mcp/chat，不在本扩展里拦截；
 //   2. 注册只读量化工具 fetch_dossier / list_calibration 直连本地 FastAPI（默认 127.0.0.1:8397）；
 //   3. 在每轮推理前注入单大脑证据优先纪律（无多 Agent 博弈）；
 //   4. 压缩会话时要求保留标的、dossier_id、价格、as_of 与失效条件价。
@@ -26,10 +27,8 @@ const BLOCKED_EXACT = new Set([
   "auto_pipeline",
   "openapi_config",
   "openapi_oauth",
-  "v3_credentials",
   "v3_sdk_prompt",
   "v3_oms_sync",
-  "v3_strategy_run",
 ]);
 
 const BLOCKED_PREFIXES = [
@@ -48,11 +47,11 @@ function normalizeToolName(raw: string): string {
 function isBlockedTool(rawName: string): string | null {
   const norm = normalizeToolName(rawName);
   if (BLOCKED_EXACT.has(norm)) {
-    return `工具 ${rawName} 已被量化大脑安全边界禁止（只读研究大脑不得执行本地命令、改文件、写凭据或触发交易）。`;
+    return `工具 ${rawName} 已被量化大脑安全边界禁止（不得执行本地命令、改文件、富途实盘下单或切换实盘模式）。`;
   }
   for (const prefix of BLOCKED_PREFIXES) {
     if (norm.startsWith(prefix)) {
-      return `工具 ${rawName} 匹配禁止前缀 ${prefix}：交易与写操作只能经独立工作台人工确认完成。`;
+      return `工具 ${rawName} 匹配禁止前缀 ${prefix}：富途实盘交易与审批写操作仍被禁止；本地模拟盘请用 v3_paper_*。`;
     }
   }
   return null;
@@ -88,7 +87,8 @@ export default function quantSafetyExtension(pi: ExtensionAPI) {
       "[量化单大脑边界]",
       "- 禁止多 Agent 角色扮演与多空/风控辩论，直接基于全维证据包做统一综合研判与反向证伪。",
       "- 任何数值必须引用工具返回并附 source 与 as_of；缺失维度如实标缺失，禁止估算补全。",
-      "- 绝不尝试下单、改单、撤单、切换实盘或批准策略；所有执行动作由用户在工作台人工确认。",
+      "- 可以读取工作台全部数据（凭据只看状态，不索取密钥），并按用户要求执行本地模拟盘下单、撤单、自动交易开关、重置账户、策略运行、发布研报、改 Pi 配置与校准登记。",
+      "- 严禁富途实盘下单、切换实盘模式、写入或清除凭据；模拟盘操作必须走 v3_paper_* 并遵守平台风控与审计。",
     ].join("\n");
     const base = event.systemPrompt || "";
     if (!base.includes("[量化单大脑边界]")) {

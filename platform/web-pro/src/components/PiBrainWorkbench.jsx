@@ -5,7 +5,6 @@ import {
   Alert,
   App,
   AutoComplete,
-  Badge,
   Button,
   Checkbox,
   Col,
@@ -29,6 +28,7 @@ import { ProCard } from "@ant-design/pro-components";
 import { fmt, getV3, noSourceText, postV3, useV3 } from "../services/api.js";
 import { useMarket, marketTicker } from "../services/marketContext.jsx";
 import { Markdown } from "../lib/markdown.jsx";
+import PiAuthPanel from "./PiAuthPanel.jsx";
 
 const { Text, Paragraph } = Typography;
 const MONO = { fontVariantNumeric: "tabular-nums" };
@@ -116,22 +116,13 @@ export default function PiBrainWorkbench() {
   const [question, setQuestion] = React.useState("");
   const [recordCal, setRecordCal] = React.useState(false);
 
-  const [busyMode, setBusyMode] = React.useState(null); // "dossier" | "analyze" | "chat" | "config" | "eval" | "publish" | "models"
+  const [busyMode, setBusyMode] = React.useState(null); // "dossier" | "analyze" | "config" | "eval" | "publish" | "models"
   const [activeDossier, setActiveDossier] = React.useState(null);
   const [analysisResult, setAnalysisResult] = React.useState(null);
   const [publishedReport, setPublishedReport] = React.useState(null);
   const [publishRating, setPublishRating] = React.useState("Hold");
 
   const [modelOptions, setModelOptions] = React.useState([]);
-
-  const [chatInput, setChatInput] = React.useState("");
-  const [attachDossier, setAttachDossier] = React.useState(true);
-  const [chatHistory, setChatHistory] = React.useState([]);
-  const chatAbortRef = React.useRef(null);
-
-  React.useEffect(() => () => {
-    chatAbortRef.current?.abort();
-  }, []);
 
   // 配置编辑态
   const [cfgDraft, setCfgDraft] = React.useState(null);
@@ -190,7 +181,7 @@ export default function PiBrainWorkbench() {
         if (opts.length > 0) {
           message.success(`已拉取 ${opts.length} 个可用模型`);
         } else {
-          message.info("当前尚未登录任何 AI 订阅或 API（可用模型 0 个），请先在终端执行下方登录命令如 pi auth login openai");
+          message.info("当前尚未登录任何 AI 订阅或 API（可用模型 0 个），请先在下方渠道配置完成登录");
         }
       } else {
         message.warning(res?.error?.message || "拉取模型列表失败");
@@ -311,149 +302,6 @@ export default function PiBrainWorkbench() {
     }
   };
 
-  const handleChatSend = async () => {
-    const text = chatInput.trim();
-    if (!text) return;
-    chatAbortRef.current?.abort();
-    const controller = new AbortController();
-    chatAbortRef.current = controller;
-    setBusyMode("chat");
-    const msgId = `msg-${Date.now()}`;
-    setChatHistory((prev) => [
-      ...prev,
-      { id: `${msgId}-u`, role: "user", text, at: new Date().toISOString() },
-      { id: `${msgId}-a`, role: "assistant", text: "", tools: [], streaming: true, at: new Date().toISOString() },
-    ]);
-    setChatInput("");
-    const patchAssistant = (updater) => {
-      setChatHistory((prev) => prev.map((row) => (row.id === `${msgId}-a` ? updater(row) : row)));
-    };
-    try {
-      const resp = await fetch("/api/v3/brain/pi/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          message: text,
-          ticker: attachDossier ? ticker.trim() || undefined : undefined,
-          depth: "quick",
-          stream: true,
-        }),
-      });
-      const ct = resp.headers.get("content-type") || "";
-      if (!resp.ok || !ct.includes("text/event-stream") || !resp.body) {
-        const res = await resp.json().catch(() => ({ ok: false, error: { message: `HTTP ${resp.status}` } }));
-        patchAssistant((row) => ({
-          ...row,
-          role: res && res.ok ? "assistant" : "error",
-          text: res && res.ok ? (res.answer || "（无文本回复）") : (res?.error?.message || "对话调用失败"),
-          streaming: false,
-        }));
-        return;
-      }
-
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder("utf-8");
-      let buf = "";
-      const processChunks = (chunks) => {
-        for (const chunk of chunks) {
-          for (const line of chunk.split("\n")) {
-            if (!line.startsWith("data:")) continue;
-            const raw = line.slice(5).trim();
-            if (!raw) continue;
-            let ev = null;
-            try {
-              ev = JSON.parse(raw);
-            } catch {
-              continue;
-            }
-            if (ev.type === "text_delta" && typeof ev.delta === "string") {
-              patchAssistant((row) => ({ ...row, text: row.text + ev.delta }));
-            } else if (ev.type === "tool_start" && ev.tool) {
-              patchAssistant((row) => ({
-                ...row,
-                tools: [...(row.tools || []), { name: ev.tool, id: ev.toolCallId, done: false }],
-              }));
-            } else if (ev.type === "tool_end" && ev.toolCallId) {
-              patchAssistant((row) => ({
-                ...row,
-                tools: (row.tools || []).map((t) =>
-                  t.id === ev.toolCallId ? { ...t, done: true, isError: Boolean(ev.isError) } : t
-                ),
-              }));
-            } else if (ev.type === "result") {
-              if (ev.ok) {
-                patchAssistant((row) => ({
-                  ...row,
-                  text: row.text || ev.answer || "（无文本回复）",
-                  streaming: false,
-                }));
-              } else {
-                patchAssistant((row) => ({
-                  ...row,
-                  role: "error",
-                  text: ev.error?.message || "对话调用失败",
-                  streaming: false,
-                }));
-              }
-            }
-          }
-        }
-      };
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const parts = buf.split("\n\n");
-        buf = parts.pop() || "";
-        processChunks(parts);
-      }
-      buf += decoder.decode();
-      if (buf.trim()) processChunks([buf]);
-      patchAssistant((row) => (row.streaming ? { ...row, streaming: false } : row));
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        patchAssistant((row) => ({
-          ...row,
-          text: row.text || "（已中止生成）",
-          streaming: false,
-        }));
-      } else {
-        patchAssistant((row) => ({
-          ...row,
-          role: "error",
-          text: String(err.message || err),
-          streaming: false,
-        }));
-      }
-    } finally {
-      if (chatAbortRef.current === controller) {
-        chatAbortRef.current = null;
-      }
-      setBusyMode(null);
-    }
-  };
-
-  const handleChatKeyDown = (event) => {
-    if (event.key !== "Enter") return;
-    // 中文 / 日文 / 韩文 IME 候选确认期绝不误触发送（含 Safari keyCode === 229 回退）
-    if (event.nativeEvent?.isComposing || event.keyCode === 229) {
-      return;
-    }
-    event.preventDefault();
-    handleChatSend();
-  };
-
-  const handleAbortChat = async () => {
-    chatAbortRef.current?.abort();
-    try {
-      await postV3("brain/pi/chat", { action: "abort" });
-      message.info("已中止生成");
-    } catch (err) {
-      message.error(String(err.message || err));
-    }
-  };
-
   const handleEvaluateCalibration = async () => {
     setBusyMode("eval");
     try {
@@ -468,17 +316,6 @@ export default function PiBrainWorkbench() {
       message.error(String(err.message || err));
     } finally {
       setBusyMode(null);
-    }
-  };
-
-  const handleCopyCmd = (cmd) => {
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(cmd).catch(() => {});
-      }
-      message.success(`已复制命令：${cmd}`);
-    } catch {
-      message.info(cmd);
     }
   };
 
@@ -627,45 +464,11 @@ export default function PiBrainWorkbench() {
                         保存配置
                       </Button>
                     </Space>
-                    <Table
-                      size="small"
-                      rowKey="id"
-                      pagination={false}
-                      dataSource={providers}
-                      columns={[
-                        { title: "Provider", dataIndex: "id", width: 140, render: (v) => <Text code>{v}</Text> },
-                        { title: "渠道说明", dataIndex: "label" },
-                        {
-                          title: "鉴权形态",
-                          dataIndex: "auth_type",
-                          width: 130,
-                          render: (v) => <Tag>{v === "subscription" ? "账号订阅" : v === "subscription_or_api" ? "订阅 / API" : v === "local" ? "本机免密" : "API Key"}</Tag>,
-                        },
-                        {
-                          title: "就绪状态",
-                          dataIndex: "status",
-                          width: 110,
-                          render: (v, row) => (
-                            <Badge
-                              status={row.ready ? "success" : v === "unchecked" ? "default" : "warning"}
-                              text={row.ready ? "已就绪" : v === "unchecked" ? "待探测" : "未登录"}
-                            />
-                          ),
-                        },
-                        {
-                          title: "登录命令",
-                          dataIndex: "login_cmd",
-                          width: 260,
-                          render: (cmd) => (
-                            <Space size={6}>
-                              <Text code style={{ fontSize: 11 }}>{cmd}</Text>
-                              <Typography.Link style={{ fontSize: 11 }} onClick={() => handleCopyCmd(cmd)}>
-                                复制
-                              </Typography.Link>
-                            </Space>
-                          ),
-                        },
-                      ]}
+                    <PiAuthPanel
+                      compact
+                      onChanged={() => {
+                        handleProbeProviders();
+                      }}
                     />
                   </Space>
                 ),
@@ -841,6 +644,19 @@ export default function PiBrainWorkbench() {
               </Descriptions.Item>
             </Descriptions>
           ) : null}
+          {analysisResult.auto_trade ? (
+            <Alert
+              type={analysisResult.auto_trade.counts?.executed > 0 ? "success" : "info"}
+              showIcon
+              style={{ marginBottom: 12 }}
+              message="本地模拟盘自动交易联动结果"
+              description={
+                analysisResult.auto_trade.skipped
+                  ? analysisResult.auto_trade.reason
+                  : `成交 ${analysisResult.auto_trade.counts?.executed ?? 0} 笔 · 跳过 ${analysisResult.auto_trade.counts?.skipped ?? 0} 笔 · 幂等去重 ${analysisResult.auto_trade.counts?.duplicate_skipped ?? 0} 笔`
+              }
+            />
+          ) : null}
           {analysisResult.analysis && analysisResult.analysis.markdown ? (
             <div style={{ marginTop: 8 }}>
               <Markdown text={analysisResult.analysis.markdown} />
@@ -849,79 +665,25 @@ export default function PiBrainWorkbench() {
         </ProCard>
       ) : null}
 
-      {/* 4. 交互追问 + 事后校准 */}
+      {/* 4. 进入独立对话页 + 事后校准 */}
       <Row gutter={[12, 12]} className="mwg-deferred-section">
-        <Col xs={24} lg={10}>
-          <ProCard
-            bordered
-            title="交互追问"
-            extra={
-              <Space size={8}>
-                <Checkbox checked={attachDossier} onChange={(e) => setAttachDossier(e.target.checked)}>
-                  附带证据包
-                </Checkbox>
-                <Button size="small" danger ghost onClick={handleAbortChat}>
-                  中止
-                </Button>
-              </Space>
-            }
-          >
-            <Space direction="vertical" size={8} style={{ width: "100%" }}>
-              {chatHistory.length > 0 ? (
-                <div
-                  role="log"
-                  aria-live="polite"
-                  aria-relevant="additions text"
-                  aria-busy={busyMode === "chat"}
-                  className="mwg-scroll-pane"
-                  style={{ maxHeight: 260, overflowY: "auto", paddingRight: 4 }}
-                >
-                  {chatHistory.map((item, idx) => (
-                    <div key={item.id || idx} style={{ marginBottom: 8 }}>
-                      <Space size={4} wrap style={{ marginBottom: 2 }}>
-                        <Tag color={item.role === "user" ? "blue" : item.role === "error" ? "error" : "green"}>
-                          {item.role === "user" ? "我" : item.role === "error" ? "错误" : item.streaming ? "分析助手（生成中…）" : "分析助手"}
-                        </Tag>
-                        {(item.tools || []).map((t, tidx) => (
-                          <Tag key={t.id || tidx} color={t.isError ? "error" : t.done ? "cyan" : "processing"}>
-                            {t.done ? "✓" : "…"} {t.name}
-                          </Tag>
-                        ))}
-                      </Space>
-                      <div>
-                        <Text style={{ fontSize: 12.5, whiteSpace: "pre-wrap" }}>{item.text || (item.streaming ? "正在生成…" : "")}</Text>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  handleChatSend();
-                }}
+        <Col xs={24} lg={8}>
+          <ProCard bordered title="继续追问">
+            <Space direction="vertical" size={10} style={{ width: "100%" }}>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                量化综合分析、证据包与渠道配置留在本页；多轮对话请进入独立的 Agent 对话页。
+              </Text>
+              <Button
+                type="primary"
+                href={`#/chat?ticker=${encodeURIComponent(ticker.trim() || marketTicker(market))}`}
               >
-                <label htmlFor="pi-chat-input" className="visually-hidden">
-                  输入研究问题
-                </label>
-                <Space.Compact style={{ width: "100%" }}>
-                  <Input
-                    id="pi-chat-input"
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    onKeyDown={handleChatKeyDown}
-                    placeholder="输入研究问题，Enter 发送"
-                  />
-                  <Button type="primary" htmlType="submit" loading={busyMode === "chat"}>
-                    发送
-                  </Button>
-                </Space.Compact>
-              </form>
+                进入 Agent 对话继续追问
+              </Button>
             </Space>
           </ProCard>
         </Col>
 
-        <Col xs={24} lg={14}>
+        <Col xs={24} lg={16}>
           <ProCard
             bordered
             title={`事后校准（${label}）`}

@@ -83,7 +83,7 @@ from pathlib import Path
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
-from server import mcp_tools, store_access, v3_db, v3_ratelimit, v3_risk_gate, v3_universe
+from server import mcp_tools, paper_trading, store_access, v3_db, v3_ratelimit, v3_risk_gate, v3_universe
 from server.config import config_path
 
 # ---------------------------------------------------------------------------
@@ -146,9 +146,9 @@ HEADLESS_COMMAND = 'dsh --profile headless "<task>"'
 MCP_PROTOCOL = "MCP streamable-http（/mcp）"
 SDK_PROTOCOL = "JSON-RPC / stdio（未连接）"
 
-MODE_NOTE = "switch_mode 仅支持切换至 SIM；切换实盘需在设置页输入确认口令。"
-OMS_NOTE = ("执行入口只有一个：既有工作台 Web 的「执行已冻结计划」（plan_execute）+ 人工确认"
-            "（live 需口令「确认执行」）。V3 只登记、风控分级、对账与展示，不提供任何下单通道。")
+MODE_NOTE = "本平台仅运行本地 SQLite 模拟交易（港/美/A 股共享 100,000 CNY 初始资金池），已移除实盘切换与富途下单；富途仅作只读行情数据源。"
+OMS_NOTE = ("交易统一由本地 SQLite 模拟引擎撮合并落盘（默认开启全机会自动交易，带幂等去重与仓位风控护栏）；"
+            "已移除实盘模式与富途下单通道。")
 #: 「没有新鲜行业读数」时 ``industry_source`` 的取值。**只用 ``no-data`` 这一个词**：
 #: 既有的长句子已删除（它写着「按 0% 不阻断」，而当前实现是「无读数 → fail-open，且必留痕」，
 #: 语义不同，留着会误导审计）。真实读数的来源由 ``v3_risk_gate.industry_context`` 给出
@@ -2248,11 +2248,24 @@ def register(app, v3_run, home, deps=None):
             note = MODE_NOTE
             if mode_error:
                 note += f"（模式文件读取失败，trading_mode 记 unknown：{mode_error}）"
+            paper_summary = paper_trading.get_engine(home_path).account_summary()
             return {
                 "ok": True,
                 "mode_note": note,
                 "trading_mode": mode,
-                "futu": _futu_status(home_path),
+                "trading_engine": "local_paper_sqlite",
+                "live_trading_removed": True,
+                "paper_trading": {
+                    "base_currency": paper_summary["base_currency"],
+                    "initial_capital": paper_summary["initial_capital"],
+                    "cash_base": paper_summary["cash_base"],
+                    "total_equity_base": paper_summary["total_equity_base"],
+                    "auto_trade_enabled": paper_summary["auto_trade_enabled"],
+                    "config": paper_summary["config"],
+                    "fx_rates": paper_summary["fx_rates"],
+                    "db_path": paper_summary["db_path"],
+                },
+                "futu": {**_futu_status(home_path), "role": "read_only_market_data"},
                 "env": _env_status(home_path),
                 "data_sources": _data_sources(call, home_path, http_probe=http_probe),
             }
@@ -2280,8 +2293,14 @@ def register(app, v3_run, home, deps=None):
                                              ("confirmation", context["confirmation_envelope"]),
                                              ("deals_today", deals))
                       if not (isinstance(envelope, dict) and envelope.get("ok"))]
+            paper_eng = paper_trading.get_engine(home_path)
+            paper_summary = paper_eng.account_summary()
+            auto_trades = paper_eng.list_auto_executions(market=code, limit=50)
             payload = {
                 "ok": True,
+                "trading_engine": "local_paper_sqlite",
+                "paper_account": paper_summary,
+                "auto_trades": auto_trades,
                 "positions": _value_or_none(context["positions"]),
                 "orders_open": _value_or_none(context["orders_open"]),
                 "deals_today": _value_or_none(deals),

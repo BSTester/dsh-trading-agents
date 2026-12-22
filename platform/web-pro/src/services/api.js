@@ -31,7 +31,7 @@ const TOKEN_KEY = "trading_token";
   }
 })();
 
-function authHeaders(extra = {}) {
+export function authHeaders(extra = {}) {
   const headers = { ...extra };
   try {
     const token = localStorage.getItem(TOKEN_KEY);
@@ -119,6 +119,16 @@ export async function postV3(path, payload = {}, { signal, timeoutMs } = {}) {
   }
 }
 
+/** POST /api/v3/<path> 流式请求（SSE 等），统一复用 Authorization: Bearer 鉴权头 */
+export async function streamV3(path, payload = {}, { signal, timeoutMs, accept = "text/event-stream" } = {}) {
+  return fetch(`/api/v3/${path}`, {
+    method: "POST",
+    headers: authHeaders({ "Content-Type": "application/json", Accept: accept }),
+    body: JSON.stringify(payload ?? {}),
+    signal: composeSignal(signal, timeoutMs),
+  });
+}
+
 /** POST /api/wb/<tool>（空载荷=读状态，带载荷=写）→ 信封 */
 export async function postWb(tool, payload = {}, { signal, timeoutMs } = {}) {
   try {
@@ -137,9 +147,12 @@ export async function postWb(tool, payload = {}, { signal, timeoutMs } = {}) {
   }
 }
 
-/** 取数 hook：{ value, loading, error, refresh }（卸载或参数变化时通过 AbortController 取消在途请求） */
-export function useV3(path, params = {}, deps = []) {
-  const [state, setState] = React.useState({ loading: true });
+/** 取数 hook：{ value, loading, error, refresh }（卸载或参数变化时通过 AbortController 取消在途请求；支持 enabled 开关） */
+export function useV3(path, params = {}, deps = [], options = {}) {
+  const opts = Array.isArray(deps) ? (options ?? {}) : (deps ?? {});
+  const depList = Array.isArray(deps) ? deps : [];
+  const enabled = opts.enabled !== false;
+  const [state, setState] = React.useState({ loading: enabled });
   const seqRef = React.useRef(0);
   const controllerRef = React.useRef(null);
   const key = JSON.stringify(params ?? {});
@@ -147,6 +160,15 @@ export function useV3(path, params = {}, deps = []) {
   const lastQueryKeyRef = React.useRef(queryKey);
   const run = React.useCallback(
     async (refresh = false) => {
+      if (!enabled) {
+        if (controllerRef.current) {
+          controllerRef.current.abort();
+          controllerRef.current = null;
+        }
+        seqRef.current += 1;
+        setState({ loading: false, value: undefined, error: undefined });
+        return;
+      }
       if (controllerRef.current) {
         controllerRef.current.abort();
       }
@@ -170,7 +192,7 @@ export function useV3(path, params = {}, deps = []) {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [path, key],
+    [path, key, enabled],
   );
   React.useEffect(() => {
     run(false);
@@ -182,7 +204,7 @@ export function useV3(path, params = {}, deps = []) {
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, path, key]);
+  }, [...depList, path, key, enabled]);
   return { ...state, refresh: () => run(true) };
 }
 

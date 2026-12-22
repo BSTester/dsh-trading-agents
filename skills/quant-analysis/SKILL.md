@@ -30,7 +30,7 @@ description: 单大脑全维量化综合分析（8 维真实证据包 + 确定�
      - 返回 `internal error` → **几乎可以断定是 token 过期**（不是"富途服务端故障"）。执行 `--refresh` 续期，然后**新建会话**再试（实测 preset 目录没有任何 watcher，touch 只对之后新建的会话生效）。
    - 续期命令：`python "$HOME/.dsh/.agent-presets/dsh-trading-agents/scripts/futu_auth.py" --refresh`（首次授权不带 `--refresh`）。
    - 未授权或用户暂不授权 → 如实声明降级到平台公开源（AKShare / Yahoo / OpenBB / 财经快讯），并在报告中标注数据源与 `as_of`，不默默降级，也不拒绝分析。
-3. **确定唯一账户模式（有富途/工作台工具时必做）**：读取当前账户模式（`sim` / `live`），两套账户永远不混算、不并存操作；切实盘只能在独立 Web 由人工输入口令，研究阶段只做只读查询。
+3. **本地模拟账户说明**：本平台已彻底移除实盘（`live`）与富途下单，统一运行在本地 SQLite 模拟盘（`<home>/paper_trading.db`，港/美/A 股共享 100,000 CNY 初始本金）；富途 MCP/OpenAPI 仅作为只读行情与 F10 数据源。
 
 ## 阶段 1 · 并发采集 8 维全量证据包（Evidence Dossier）
 
@@ -93,7 +93,7 @@ description: 单大脑全维量化综合分析（8 维真实证据包 + 确定�
 - **发布研报**：完整插件模式下，先由 `run_trading_analysis(ticker)` 开立研究记录，再调用 `research_publish(run_id, ticker, rating, report, sources)` 发布到工作台研究页（`sources` 必须非空并带真实 `as_of`）。
 - **事后校准**：结构化结论可登记到平台校准台账（`POST /api/v3/calibration/record` 或在工作台点击记录），后续由 `POST /api/v3/calibration/evaluate` 按真实日 K 线自动回填 T+5 / T+20 实际收益率与失效条件命中状态，形成客观反馈闭环——不再依赖主观文字复盘。
 
-## 不可逾越的交易边界
+## 交易边界与本地模拟自动执行
 
-- 本技能属于**纯研究与分析面**：永不下单、永不改单、永不撤单、永不切换实盘模式、永不批准策略规则。
-- 任何真实或模拟委托都必须由用户通过工作台受约束入口（`trade_*` + Web 确认卡片，或 `plan_execute` + 口令）手动确认执行；严禁通过 shell、HTTP 或绕过工具白名单触发交易。
+- 本技能属于研究与分析面：不调用外部券商下单接口、不切换实盘、不修改凭据（实盘与富途下单已移除）。
+- 通过 `POST /api/v3/brain/pi/analyze` 产出的方向性结构化决策（`strong_buy`/`buy`/`sell`/`strong_sell`），当本地模拟盘 `auto_trade_enabled=true`（默认开启）时，会由平台自动交易引擎按风控上限与幂等去重规则在本地 SQLite 模拟盘执行，并完整记入审计日志。

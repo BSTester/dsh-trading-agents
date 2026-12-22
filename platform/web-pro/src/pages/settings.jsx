@@ -1,10 +1,11 @@
 // V3 工作台「接入与授权」页（Ant Design Pro）。
 // 功能模块与设计稿版 /v3/settings.html（规格书 = public/v3/settings.js）**一一对应**：
-//   1. 交易模式卡：当前模式 + 切换控件（目标模式 / 口令 / 二次确认）；sim→live 必须逐字「确认实盘」，
+//   1. 本地模拟交易与自动执行卡：10 万 CNY 共享资金池、自动交易开关、风控比例与重置；
 //      口令不符**不发请求**；文案写明「切换模式 ≠ 授权下单」；成功后刷新状态
 //   2. 模式切换审计：GET /api/v3/audit?window=120 的真实条目（操作人 / 来源 IP 如实标注无数据源）
 //   3. 富途授权卡：渠道 / OpenAPI 模式 / Bearer 有效期（真实）+ 凭据表单 + OAuth 2.1+PKCE 面板
 //      （私钥与密钥绝不回显、保存后清空输入）
+//   3b. Pi 登录授权：查看渠道状态、发起登录、完成 OAuth / API Key、退出登录（密钥不回显）
 //   4. 统一授权中心：GET /api/v3/credentials 的真实状态表 + Tushare token 可配置（保存 / 测试 / 清除）
 //   5. 环境变量与密钥来源：settings.env 只显示「是否注入 + 来源」，绝不显示值
 //   6. 授权与审计策略：阈值 2% / 20% / 15%**逐条标注来源**（行业上限有接口字段
@@ -18,14 +19,13 @@ import {
   Switch, Table, Tag, Typography,
 } from "antd";
 import { ProCard } from "@ant-design/pro-components";
-import { fmt, noSourceText, postWb, useV3 } from "../services/api.js";
+import { fmt, getV3, noSourceText, postV3, postWb, useV3 } from "../services/api.js";
 import { useMarket } from "../services/marketContext.jsx";
+import PiAuthPanel from "../components/PiAuthPanel.jsx";
 
 const { Text, Paragraph, Link } = Typography;
 
-/* ── 契约常量（与设计稿版 / 服务端逐字一致） ───────────────────────────────── */
-/** sim→live 的逐字口令（服务端 store_access.switch_mode 独立复核同一字符串）。 */
-const LIVE_CONFIRMATION = "确认实盘";
+/* ── 契约常量（与服务端逐字一致） ───────────────────────────────── */
 /** 三市场执行时刻 / 晚间对账时刻：HH:MM。 */
 const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const EXEC_WINDOW_MAX = 240;
@@ -46,7 +46,7 @@ const PURPOSES = {
   // 2026-09-21 数据源政策：除富途授权外全部免密钥公开端点 → TUSHARE_TOKEN 已随 Tushare Pro
   // 集成移除（路由/降级链/凭据解析全删），能力由免密源替代（财务=东财/新浪、宏观·北向=AKShare）。
 };
-const MODE_LABEL = { sim: "模拟盘 SIM", live: "实盘 LIVE" };
+const MODE_LABEL = { sim: "本地模拟盘（SQLite）" };
 
 /** 服务端信封 → 「code：message」（绝不含服务端未返回的字段；密钥不进这条路径）。 */
 const errText = (body) => `${body?.error?.code ?? "error"}：${body?.error?.message ?? "服务端未给出原因"}`;
@@ -89,86 +89,6 @@ async function postCredentials(payload) {
     return { ok: false, error: { code: `http-${response.status}`, message: body?.error?.message || `HTTP ${response.status}` } };
   }
   return body;
-}
-
-/**
- * 只读 GET /api/v3/*（本页新增的「数据源与降级链」用）。
- * 为什么不直接用共享层 useV3：需要区分「端点未上线 / 返回非 JSON」与「接口正常但没数据」——
- * 未注册的 /api/v3/* 会落到 SPA 兜底返回 HTML（HTTP 200），共享层把这种响应折成 value=null，
- * 页面就无法如实写出原因。鉴权与查询串沿用共享层同一约定（localStorage.trading_token → Bearer），
- * 一律同源相对路径：控制台只与本服务通信（不接受外部基地址覆盖，避免同页混用事实源）。
- * 只读：只发 GET，加载与刷新都不发任何写请求。
- */
-function useReadV3(path, params = {}) {
-  const [state, setState] = React.useState({ loading: true, value: null, error: null });
-  const seqRef = React.useRef(0);
-  const key = JSON.stringify(params ?? {});
-  const read = React.useCallback(
-    async (refresh = false) => {
-      seqRef.current += 1;
-      const seq = seqRef.current;
-      setState((prev) => ({ ...prev, loading: true, error: null }));
-      const query = new URLSearchParams();
-      for (const [name, value] of Object.entries(params ?? {})) {
-        if (value === undefined || value === null || value === "") continue;
-        query.set(name, String(value));
-      }
-      if (refresh) query.set("_", String(Date.now()));
-      const suffix = query.toString();
-      // 一律同源相对路径：控制台只与本服务通信，不接受任何外部基地址覆盖
-      const url = `/api/v3/${path}${suffix ? `?${suffix}` : ""}`;
-      const headers = {};
-      try {
-        const token = window.localStorage.getItem("trading_token");
-        if (token) headers.Authorization = `Bearer ${token}`;
-      } catch {
-        /* localStorage 不可用时按未鉴权处理 */
-      }
-      let response = null;
-      try {
-        response = await window.fetch(url, { headers });
-      } catch (error) {
-        if (seqRef.current === seq) {
-          setState({ loading: false, value: null, error: `网络不可达（${url}）：${String(error?.message || error)}` });
-        }
-        return;
-      }
-      const contentType = String(response.headers.get("content-type") || "");
-      let body = null;
-      try {
-        body = await response.json();
-      } catch {
-        body = null;
-      }
-      if (seqRef.current !== seq) return;
-      if (response.status === 401) {
-        setState({ loading: false, value: null, error: "需要访问令牌：右上角「令牌」填入服务配置的 token" });
-        return;
-      }
-      if (body === null || typeof body !== "object") {
-        setState({
-          loading: false,
-          value: null,
-          error: `HTTP ${response.status} 返回的不是 JSON（content-type=${contentType || "未标注"}）：该端点可能尚未上线`,
-        });
-        return;
-      }
-      if (!response.ok) {
-        setState({ loading: false, value: body, error: body?.error?.message ? String(body.error.message) : `HTTP ${response.status}` });
-        return;
-      }
-      setState({ loading: false, value: body, error: null });
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [path, key],
-  );
-  React.useEffect(() => {
-    read(false);
-    return () => {
-      seqRef.current += 1;
-    };
-  }, [read]);
-  return { ...state, refresh: () => read(true) };
 }
 
 /** 错误原文：字符串原样展示；结构化错误保留 code 与 message（两段都不丢），其余回退到 JSON 原文。 */
@@ -251,23 +171,35 @@ function Msg({ message }) {
 export default function SettingsPage() {
   const { market, label } = useMarket();
   // 全部为全局口径（后端不按市场拆分，页面也不按市场重取）：模式 / 台账 / 环境 / 凭据 / 降级链 / 审计
+  // 已清理未渲染的 metrics / oms/orders / overview 冗余慢请求
   const settings = useV3("settings");
-  const metrics = useV3("metrics");
-  const overview = useV3("overview");
-  const orders = useV3("oms/orders");
+  const paperAcc = useV3("paper/account");
   const audit = useV3("audit", { window: 120 });
   const credentials = useV3("credentials");
-  // 数据源降级链状态（只读 GET；链路为全局口径，不按市场重取）
-  const sourcesStatus = useReadV3("sources/status");
+  // 数据源降级链状态：首屏走缓存快返（GET /api/v3/sources/status），点「立即探测」才发 ?refresh=1 并发限时探测
+  const sourcesStatus = useV3("sources/status", {});
+  const [liveSources, setLiveSources] = React.useState({ loading: false, value: null, error: null });
+
+  const refreshSourcesLive = React.useCallback(async () => {
+    setLiveSources((prev) => ({ ...prev, loading: true, error: null }));
+    try {
+      const value = await getV3("sources/status", { refresh: "1" }, { refresh: true, timeoutMs: 12000 });
+      setLiveSources({ loading: false, value, error: null });
+    } catch (error) {
+      setLiveSources((prev) => ({ ...prev, loading: false, error: String(error?.message || error) }));
+    }
+  }, []);
+
+  const sourcesValue = liveSources.value ?? sourcesStatus.value;
+  const sourcesError = liveSources.error ?? sourcesStatus.error;
+  const sourcesLoading = liveSources.loading || sourcesStatus.loading;
 
   const s = settings.value ?? {};
-  const mode = String(s.trading_mode ?? overview.value?.mode ?? "");
+  const mode = String(s.trading_mode ?? "");
   const envRows = Array.isArray(s.env) ? s.env : [];
   const credKeys = Array.isArray(credentials.value?.keys) ? credentials.value.keys : [];
   const auditEntries = Array.isArray(audit.value?.data?.entries) ? audit.value.data.entries : [];
   const auditStats = audit.value?.data?.stats ?? {};
-  const stages = orders.value?.stages ?? {};
-  const nav = Number(orders.value?.nav);
   const futu = s.futu ?? {};
   const bearer = futu.mcp_bearer ?? {};
   const expiryRaw = bearer.expiry ? String(bearer.expiry) : "";
@@ -276,72 +208,68 @@ export default function SettingsPage() {
     : null;
   const envByKey = Object.fromEntries(envRows.map((item) => [item.key, item]));
   const futuReady = Boolean(futu.channel);
-  const riskReady = Number.isFinite(nav);
 
-  /* ── 交易模式切换（人工动作 · POST /api/wb/switch-mode） ───────────────────── */
-  const [target, setTarget] = React.useState("");
-  const [password, setPassword] = React.useState("");
-  const [modeMsg, setModeMsg] = React.useState(null);
-  const [confirmOpen, setConfirmOpen] = React.useState(false);
-  const [ack, setAck] = React.useState(false);
-  const [switching, setSwitching] = React.useState(false);
-  const effectiveTarget = target || (mode === "live" ? "sim" : "live");
-  const pwOk = password === LIVE_CONFIRMATION;
+  /* ── 本地模拟交易与全机会自动执行参数（POST /api/v3/paper/config · /reset） ── */
+  const paper = (paperAcc.value?.ok ? paperAcc.value : null) ?? s.paper_trading ?? {};
+  const paperCfg = paper.config ?? {};
+  const [paperDraft, setPaperDraft] = React.useState(null);
+  const [paperMsg, setPaperMsg] = React.useState(null);
+  const [paperBusy, setPaperBusy] = React.useState(null);
+  const [resetOpen, setResetOpen] = React.useState(false);
+  const [resetCapital, setResetCapital] = React.useState(100000);
 
-  /** 客户端前置校验：sim→live 口令不符**不发请求**（服务端复核是第二道，不是第一道）。 */
-  function requestSwitch() {
-    if (!mode) {
-      setModeMsg({ tone: "info", text: "模式未加载，请稍后重试" });
-      return;
-    }
-    if (effectiveTarget === mode) {
-      setModeMsg({ tone: "info", text: `当前已处于 ${modeLabel(mode)}，无需切换` });
-      return;
-    }
-    if (effectiveTarget === "live" && !pwOk) {
-      setModeMsg({
-        tone: "bad",
-        text: `口令不匹配，请输入「${LIVE_CONFIRMATION}」`,
-      });
-      return;
-    }
-    setAck(false);
-    setConfirmOpen(true);
-    setModeMsg({
-      tone: "info",
-      text: effectiveTarget === "live"
-        ? "口令已通过客户端校验 → 请在弹窗二次确认（服务端仍会独立复核）"
-        : "LIVE→SIM 无需口令 → 请在弹窗二次确认",
-    });
+  const effectivePaper = paperDraft ?? {
+    auto_trade_enabled: paperCfg.auto_trade_enabled ?? true,
+    max_order_pct: paperCfg.max_order_pct ?? 20,
+    max_position_pct: paperCfg.max_position_pct ?? 25,
+    max_total_exposure_pct: paperCfg.max_total_exposure_pct ?? 95,
+    min_cash_reserve_pct: paperCfg.min_cash_reserve_pct ?? 5,
+    default_order_pct: paperCfg.default_order_pct ?? 12,
+    slippage_bps: paperCfg.slippage_bps ?? 5,
+    cooldown_minutes: paperCfg.cooldown_minutes ?? 0,
+    allow_markets: Array.isArray(paperCfg.allow_markets) ? paperCfg.allow_markets : ["SH", "HK", "US"],
+  };
+
+  function patchPaper(patch) {
+    setPaperDraft((prev) => ({ ...(prev ?? effectivePaper), ...patch }));
   }
 
-  /** 真正的人工写动作：只在人点「确认切换」后发一次请求。 */
-  async function confirmSwitch() {
-    const next = effectiveTarget;
-    const expected = mode;
-    const payload = { mode: next, expected_mode: expected };
-    if (next === "live") payload.confirmation = LIVE_CONFIRMATION;
-    setConfirmOpen(false);
-    setSwitching(true);
-    setModeMsg({ tone: "info", text: `正在切换 ${expected} → ${next} …` });
-    let body = null;
+  async function savePaperConfig() {
+    setPaperBusy("save");
+    setPaperMsg({ tone: "info", text: "正在保存本地模拟交易与自动执行参数…" });
     try {
-      body = await postWb("switch-mode", payload);
+      const body = await postV3("paper/config", effectivePaper);
+      if (!body?.ok) {
+        setPaperMsg({ tone: "bad", text: `保存失败：${errText(body)}` });
+      } else {
+        setPaperDraft(null);
+        setPaperMsg({ tone: "ok", text: "已保存至 SQLite，立即生效" });
+        await Promise.all([paperAcc.refresh(), settings.refresh()]);
+      }
     } catch (error) {
-      body = { ok: false, error: { code: "net", message: String(error?.message ?? error) } };
+      setPaperMsg({ tone: "bad", text: `保存失败：${String(error?.message || error)}` });
+    } finally {
+      setPaperBusy(null);
     }
-    setSwitching(false);
-    if (!body?.ok) {
-      setModeMsg({ tone: "bad", text: `切换失败：${errText(body)}` });
-      return;
+  }
+
+  async function confirmResetPaper() {
+    setResetOpen(false);
+    setPaperBusy("reset");
+    setPaperMsg({ tone: "info", text: "正在重置本地模拟账户…" });
+    try {
+      const body = await postV3("paper/reset", { initial_capital: Number(resetCapital) || 100000 });
+      if (!body?.ok) {
+        setPaperMsg({ tone: "bad", text: `重置失败：${errText(body)}` });
+      } else {
+        setPaperMsg({ tone: "ok", text: `已重置初始共享本金为 ¥${Number(body.initial_capital).toLocaleString("zh-CN")}` });
+        await Promise.all([paperAcc.refresh(), settings.refresh()]);
+      }
+    } catch (error) {
+      setPaperMsg({ tone: "bad", text: `重置失败：${String(error?.message || error)}` });
+    } finally {
+      setPaperBusy(null);
     }
-    const value = body.value ?? {};
-    setPassword("");
-    setModeMsg({
-      tone: "ok",
-      text: `已切换：${value.previous_mode ?? expected} → ${value.mode ?? next} · 下单授权=${value.order_authorized === true ? "是" : "否（模式 ≠ 下单授权）"}`,
-    });
-    await Promise.all([settings.refresh(), overview.refresh(), audit.refresh()]);
   }
 
   /* ── 富途 OpenAPI 凭据 + OAuth 2.1 + PKCE（人工动作） ─────────────────────── */
@@ -642,17 +570,18 @@ export default function SettingsPage() {
     URL.revokeObjectURL(url);
   }
 
-  /* ── 「数据源与降级链」派生值（GET /api/v3/sources/status，只读） ──────────── */
-  const chainPayload = sourcesStatus.value && sourcesStatus.value.ok === true ? sourcesStatus.value : null;
+  /* ── 「数据源与降级链」派生值（GET /api/v3/sources/status，默认缓存快返，?refresh=1 并发探测） ──────────── */
+  const chainPayload = sourcesValue && sourcesValue.ok === true ? sourcesValue : null;
   const chainRows = Array.isArray(chainPayload?.chains) ? chainPayload.chains : [];
   const chainAvailable = chainRows.filter((row) => row?.available === true).length;
   const chainWithFallback = chainRows.filter(
     (row) => typeof row?.fallback === "string" && row.fallback.trim() !== "",
   ).length;
-  const chainReason = sourcesStatus.error
-    ? sourcesStatus.error
-    : sourcesStatus.value && sourcesStatus.value.ok === false
-      ? `${sourcesStatus.value.error?.code ?? "error"}：${sourcesStatus.value.error?.message ?? "服务端未给出原因"}`
+  const chainCached = Boolean(chainPayload?.cached);
+  const chainReason = sourcesError
+    ? sourcesError
+    : sourcesValue && sourcesValue.ok === false
+      ? `${sourcesValue.error?.code ?? "error"}：${sourcesValue.error?.message ?? "服务端未给出原因"}`
       : "GET /api/v3/sources/status 未返回 chains 清单";
 
   const unconfigured = credKeys.filter((item) => !item.present).length;
@@ -672,98 +601,104 @@ export default function SettingsPage() {
         <Alert type="info" showIcon message={String(s.mode_note)} />
       ) : null}
 
-      {/* 1. 交易模式 */}
+      {/* 1. 本地模拟交易与全机会自动执行设置 */}
       <ProCard
-        title="交易模式"
+        title="本地模拟交易与全机会自动执行设置"
         bordered
         extra={
           <Space size={8} wrap>
-            <Tag color={mode === "live" ? "error" : mode === "sim" ? "success" : "default"}>
-              {modeLabel(mode)}
+            <Tag color="success">本地 SQLite 模拟盘（实盘与富途下单已移除）</Tag>
+            <Tag color={effectivePaper.auto_trade_enabled ? "processing" : "default"}>
+              {effectivePaper.auto_trade_enabled ? "自动交易已开启" : "自动交易已关闭"}
             </Tag>
             <ScopeTag market={market} label={label} global />
           </Space>
         }
       >
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
-          <div>
-            <Space size={8}><Tag color={mode === "sim" ? "success" : "default"}>{mode === "sim" ? "当前生效" : "未生效"}</Tag><Text strong>模拟盘 SIM</Text></Space>
-            <Paragraph type="secondary" style={{ fontSize: 12, marginTop: 6, marginBottom: 0 }}>
-              订单进入本地模拟账本，不触达券商。
-            </Paragraph>
-          </div>
-          <div>
-            <Space size={8}><Tag color={mode === "live" ? "success" : "default"}>{mode === "live" ? "当前生效" : "未启用"}</Tag><Text strong>实盘 LIVE</Text></Space>
-            <Paragraph type="secondary" style={{ fontSize: 12, marginTop: 6, marginBottom: 0 }}>
-              订单经富途 OpenAPI 真实报出，需口令与二次确认。
-            </Paragraph>
-          </div>
-        </div>
-
-        <Space size={32} wrap style={{ marginTop: 14 }}>
-          <Statistic title="当前权益" value={fmt.dash(overview.value?.equity?.current)} valueStyle={{ fontSize: 18 }} />
-          <Statistic title="OMS 待人工" value={fmt.dash(stages.manual)} suffix="笔" valueStyle={{ fontSize: 18 }} />
-          <Statistic title="台账 NAV" value={fmt.dash(Number.isFinite(nav) ? nav : undefined)} valueStyle={{ fontSize: 18 }} />
+        <Space size={32} wrap>
+          <Statistic title="初始共享本金 (CNY)" value={paper.initial_capital ?? 100000} precision={2} prefix="¥" valueStyle={{ fontSize: 18 }} />
+          <Statistic title="当前总资产 (CNY)" value={paper.total_equity_base ?? 100000} precision={2} prefix="¥" valueStyle={{ fontSize: 18 }} />
+          <Statistic title="可用共享现金 (CNY)" value={paper.cash_base ?? 100000} precision={2} prefix="¥" valueStyle={{ fontSize: 18 }} />
+          <Statistic title="台账数据库" value={paper.db_path ? "paper_trading.db" : "—"} valueStyle={{ fontSize: 15 }} />
         </Space>
 
-        <Descriptions
-          size="small"
-          column={3}
-          style={{ marginTop: 12 }}
-          items={[
-            {
-              key: "futu",
-              label: "富途授权",
-              children: <Tag color={futuReady ? "success" : "warning"}>{futuReady ? `就绪 (${fmt.dash(futu.channel)})` : "未通过"}</Tag>,
-            },
-            {
-              key: "risk",
-              label: "风控校验",
-              children: <Tag color={riskReady ? "success" : "warning"}>{riskReady ? "通过" : "未知"}</Tag>,
-            },
-            {
-              key: "pw",
-              label: "实盘口令",
-              children: <Tag color={pwOk ? "success" : "warning"}>{pwOk ? "已校验" : `需输入「${LIVE_CONFIRMATION}」`}</Tag>,
-            },
-          ]}
-        />
+        <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px dashed #232b37" }}>
+          <Space direction="vertical" size={10} style={{ width: "100%" }}>
+            <Space size={16} wrap align="center">
+              <Space size={8}>
+                <Switch
+                  checked={Boolean(effectivePaper.auto_trade_enabled)}
+                  onChange={(checked) => patchPaper({ auto_trade_enabled: checked })}
+                />
+                <Text strong style={{ fontSize: 12.5 }}>全平台机会自动交易（策略提案 / Pi 单大脑 / 三市场扫描）</Text>
+              </Space>
+              <Space size={8}>
+                <Text style={{ fontSize: 12 }}>允许市场：</Text>
+                <Select
+                  mode="multiple"
+                  size="small"
+                  style={{ minWidth: 200 }}
+                  value={effectivePaper.allow_markets}
+                  onChange={(val) => patchPaper({ allow_markets: val })}
+                  options={MARKETS.map(([value, text]) => ({ value, label: text }))}
+                />
+              </Space>
+            </Space>
 
-        <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px dashed #232b37" }}>
-          <Space size={10} wrap align="center">
-            <Text strong style={{ fontSize: 12 }}>目标模式</Text>
-            <Select
-              size="small"
-              style={{ width: 150 }}
-              value={effectiveTarget}
-              onChange={(value) => setTarget(value)}
-              options={[["live", "实盘 LIVE"], ["sim", "模拟盘 SIM"]].map(([value, label]) => ({ value, label }))}
-            />
-            <Input.Password
-              size="small"
-              style={{ width: 220 }}
-              placeholder={`输入「${LIVE_CONFIRMATION}」（仅切实盘需要）`}
-              value={password}
-              autoComplete="new-password"
-              onChange={(event) => setPassword(event.target.value)}
-            />
-            <Button
-              size="small"
-              danger={effectiveTarget === "live"}
-              type="primary"
-              loading={switching}
-              onClick={requestSwitch}
-            >
-              {effectiveTarget === "live" ? "切换到实盘" : "切回模拟盘"}
-            </Button>
-            <Msg message={modeMsg} />
+            <Space size={14} wrap align="end">
+              <div>
+                <Text style={{ fontSize: 12 }}>单笔仓位上限 (%)</Text>
+                <br />
+                <InputNumber size="small" min={1} max={100} value={effectivePaper.max_order_pct} onChange={(v) => patchPaper({ max_order_pct: v ?? 20 })} />
+              </div>
+              <div>
+                <Text style={{ fontSize: 12 }}>单标持仓上限 (%)</Text>
+                <br />
+                <InputNumber size="small" min={1} max={100} value={effectivePaper.max_position_pct} onChange={(v) => patchPaper({ max_position_pct: v ?? 25 })} />
+              </div>
+              <div>
+                <Text style={{ fontSize: 12 }}>总持仓敞口上限 (%)</Text>
+                <br />
+                <InputNumber size="small" min={5} max={100} value={effectivePaper.max_total_exposure_pct} onChange={(v) => patchPaper({ max_total_exposure_pct: v ?? 95 })} />
+              </div>
+              <div>
+                <Text style={{ fontSize: 12 }}>最低留存现金 (%)</Text>
+                <br />
+                <InputNumber size="small" min={0} max={90} value={effectivePaper.min_cash_reserve_pct} onChange={(v) => patchPaper({ min_cash_reserve_pct: v ?? 5 })} />
+              </div>
+              <div>
+                <Text style={{ fontSize: 12 }}>默认单笔目标 (%)</Text>
+                <br />
+                <InputNumber size="small" min={1} max={50} value={effectivePaper.default_order_pct} onChange={(v) => patchPaper({ default_order_pct: v ?? 12 })} />
+              </div>
+              <div>
+                <Text style={{ fontSize: 12 }}>模拟滑点 (bps)</Text>
+                <br />
+                <InputNumber size="small" min={0} max={200} value={effectivePaper.slippage_bps} onChange={(v) => patchPaper({ slippage_bps: v ?? 5 })} />
+              </div>
+              <div>
+                <Text style={{ fontSize: 12 }}>同标的冷却 (分钟)</Text>
+                <br />
+                <InputNumber size="small" min={0} max={1440} value={effectivePaper.cooldown_minutes} onChange={(v) => patchPaper({ cooldown_minutes: v ?? 0 })} />
+              </div>
+            </Space>
+
+            <Space size={10} wrap>
+              <Button size="small" type="primary" loading={paperBusy === "save"} onClick={savePaperConfig}>
+                保存本地模拟与自动交易配置
+              </Button>
+              <Button size="small" danger loading={paperBusy === "reset"} onClick={() => setResetOpen(true)}>
+                重置 10 万共享资金池
+              </Button>
+              <Msg message={paperMsg} />
+            </Space>
           </Space>
         </div>
       </ProCard>
 
-      {/* 2. 模式切换审计 */}
+      {/* 2. 交易与台账审计 */}
       <ProCard
-        title="模式切换审计"
+        title="交易与台账审计"
         bordered
         extra={
           <Space size={8} wrap>
@@ -798,9 +733,9 @@ export default function SettingsPage() {
         )}
       </ProCard>
 
-      {/* 3. 富途 OpenAPI / OpenD 授权 */}
+      {/* 3. 富途只读行情数据接入（已移除下单通道） */}
       <ProCard
-        title="富途 OpenAPI / OpenD 授权"
+        title="富途行情数据接入（仅只读行情 / K 线 / F10，不用于下单）"
         bordered
         extra={
           <Space size={8} wrap>
@@ -974,6 +909,16 @@ export default function SettingsPage() {
         </div>
       </ProCard>
 
+      {/* 3b. Pi 登录授权 */}
+      <ProCard
+        id="first-run-pi"
+        title="Pi 登录授权"
+        bordered
+        extra={<Text type="secondary" style={{ fontSize: 12 }}>登录成功后 Agent 对话即可使用已授权渠道</Text>}
+      >
+        <PiAuthPanel />
+      </ProCard>
+
       {/* 4. 统一授权中心 */}
       <ProCard
         title="统一授权中心"
@@ -1031,7 +976,10 @@ export default function SettingsPage() {
         extra={
           <Space size={8} wrap>
             <ScopeTag market={market} label={label} global />
-            <Button size="small" loading={sourcesStatus.loading} onClick={() => sourcesStatus.refresh()}>刷新</Button>
+            {chainPayload ? (
+              <Tag color={chainCached ? "default" : "blue"}>{chainCached ? "落盘缓存快照" : "实时并发探测"}</Tag>
+            ) : null}
+            <Button size="small" loading={sourcesLoading} onClick={refreshSourcesLive}>立即探测</Button>
           </Space>
         }
       >
@@ -1041,9 +989,9 @@ export default function SettingsPage() {
             <Statistic title="含降级源" value={chainWithFallback} suffix={`/ ${chainRows.length}`} valueStyle={{ fontSize: 18 }} />
             <Statistic title="最近检查" value={fmt.stamp(chainPayload.checked_at ?? chainPayload.as_of)} valueStyle={{ fontSize: 18 }} />
           </Space>
-        ) : sourcesStatus.loading ? (
+        ) : sourcesLoading ? (
           <div style={{ marginBottom: 12 }}>
-            <Text type="secondary" style={{ fontSize: 12 }}>正在探测数据源链路…</Text>
+            <Text type="secondary" style={{ fontSize: 12 }}>正在读取数据源链路…</Text>
           </div>
         ) : (
           <div style={{ marginBottom: 12 }}>
@@ -1055,7 +1003,7 @@ export default function SettingsPage() {
           rowKey={(row, index) => String(row?.key ?? index)}
           dataSource={chainRows}
           pagination={false}
-          locale={emptyTable("数据源降级链", sourcesStatus.loading ? "探测中…" : chainReason)}
+          locale={emptyTable("数据源降级链", sourcesLoading ? "探测中…" : chainReason)}
           scroll={{ x: 1200 }}
           columns={[
             {
@@ -1175,7 +1123,7 @@ export default function SettingsPage() {
             type="warning"
             showIcon
             message="超阈值"
-            description="进入人工审批队列"
+            description="受本地模拟盘单笔/持仓/总敞口风控护栏拦截或降额并记录审计日志"
           />
           <Alert
             type="error"
@@ -1219,7 +1167,7 @@ export default function SettingsPage() {
                 onChange={(checked) => patchAuto({ enabled: checked })}
               />
               <Text type="secondary" style={{ fontSize: 12.5 }}>
-                启用自动流水线（实盘计划仍需人工确认）
+                启用自动流水线（产出机会将按本地模拟盘自动交易规则提交）
               </Text>
             </Space>
 
@@ -1324,26 +1272,31 @@ export default function SettingsPage() {
       </ProCard>
 
       <Modal
-        open={confirmOpen}
-        title={`二次确认 · 切换到${effectiveTarget === "live" ? "实盘 LIVE" : "模拟盘 SIM"}`}
-        okText={effectiveTarget === "live" ? "确认切换到实盘" : "确认切回模拟盘"}
+        open={resetOpen}
+        title="二次确认 · 重置本地模拟共享资金池"
+        okText="确认重置"
         cancelText="取消"
-        okButtonProps={{ danger: effectiveTarget === "live", disabled: effectiveTarget === "live" && !ack }}
-        onCancel={() => { setConfirmOpen(false); setAck(false); }}
-        onOk={confirmSwitch}
+        okButtonProps={{ danger: true }}
+        cancelButtonProps={{ autoFocus: true }}
+        onCancel={() => setResetOpen(false)}
+        onOk={confirmResetPaper}
         destroyOnClose
       >
         <Paragraph style={{ fontSize: 12.5 }}>
-          {effectiveTarget === "live"
-            ? `即将把交易模式由 ${modeLabel(mode)} 切换为 LIVE。切换后订单将经富途 OpenAPI 真实报出，本操作写入审计日志。切换模式不等于下单授权：LIVE 下每笔执行仍需在「执行与审批」页人工审批。`
-            : `即将把交易模式由 ${modeLabel(mode)} 切换为 SIM。切换后订单只进入本地模拟账本，本操作写入审计日志；LIVE 下已报出的订单不受影响，需在执行页人工处理。`}
+          重置将清空当前本地模拟持仓、委托、成交与自动交易审计日志，并重新注入港股/美股/A 股共享本金。
         </Paragraph>
-        {effectiveTarget === "live" ? (
-          <Space size={8} align="center">
-            <Switch checked={ack} onChange={setAck} size="small" />
-            <Text style={{ fontSize: 12 }}>我已确认风险，并理解切换不等于下单授权</Text>
-          </Space>
-        ) : null}
+        <Space size={8} align="center">
+          <Text style={{ fontSize: 12 }}>初始资金 (CNY)：</Text>
+          <InputNumber
+            size="small"
+            min={1000}
+            max={100000000}
+            step={10000}
+            style={{ width: 160 }}
+            value={resetCapital}
+            onChange={(v) => setResetCapital(v ?? 100000)}
+          />
+        </Space>
       </Modal>
 
       <Modal

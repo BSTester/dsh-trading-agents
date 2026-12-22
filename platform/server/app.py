@@ -56,8 +56,8 @@ from fastapi.responses import JSONResponse, Response
 from mcp.server.mcpserver import MCPServer
 
 from server import (audit_chain, caches, compute, futu_data, futu_push, mcp_discovery,
-                    mcp_tools, oauth_flow, settings_api, store_access, trading, v3_db, v3_mcp,
-                    v3_ratelimit)
+                    mcp_tools, oauth_flow, paper_trading, settings_api, store_access, trading,
+                    v3_db, v3_mcp, v3_ratelimit)
 from server.config import load_config
 from server.store_access import WorkbenchError
 
@@ -312,7 +312,38 @@ def create_handler(home, analytics=None, series=None, core=None, command_home=No
     """
     if home is None:
         home = os.environ.get("DSH_HOME") or str(Path.home() / ".dsh")
-    analytics = dict(compute.DEFAULT_ANALYTICS) if analytics is None else analytics
+    if analytics is None:
+        analytics = dict(compute.DEFAULT_ANALYTICS)
+        # 本地 SQLite 模拟盘是唯一账户事实源：equity / positions / trades 直接读取本地账本，
+        # 不再请求富途模拟/实盘下单账户或旧版 quant-ledger.json。
+        analytics["equity"] = lambda payload, force, _h=home: paper_trading.get_engine(_h).equity_curve_view(
+            window=int((payload or {}).get("window") or 250)
+        )
+        analytics["positions"] = lambda payload, force, _h=home: paper_trading.get_engine(_h).positions_groups_view()
+        def _paper_trades_view(payload, force, _h=home):
+            rows = paper_trading.get_engine(_h).list_fills(limit=int((payload or {}).get("limit") or 100))
+            enriched = []
+            for r in rows:
+                side_u = str(r.get("side") or "").upper()
+                item = dict(r)
+                item.setdefault("date", r.get("created_at"))
+                item.setdefault("ticker", r.get("symbol"))
+                item.setdefault("action", side_u)
+                item.setdefault("action_label", "买入" if side_u == "BUY" else "卖出")
+                item.setdefault("shares", r.get("qty"))
+                item.setdefault("price", r.get("price_local"))
+                item.setdefault("fee", r.get("fee_base"))
+                item.setdefault("reason", r.get("source_kind") or "manual")
+                enriched.append(item)
+            return {
+                "mode": "sim",
+                "source": "local/paper_trading.db",
+                "trades": enriched,
+            }
+
+        analytics["trades"] = _paper_trades_view
+    else:
+        analytics = dict(analytics)
     if series is None:
         series = compute.series
     if core is None:
@@ -530,11 +561,11 @@ def create_handler(home, analytics=None, series=None, core=None, command_home=No
                     if not isinstance(plan_hash, str) or not plan_hash:
                         raise WorkbenchError("plan-execute requires plan_hash")
                     current = store_access.snapshot(home)["mode"]
+                    if payload.get("expected_mode") == "live":
+                        raise WorkbenchError("已移除实盘模式：本平台仅支持本地模拟盘执行（expected_mode 需为 sim）")
                     if payload.get("expected_mode") != current:
                         raise WorkbenchError(
                             f"模式已变化：期望 {payload.get('expected_mode')}，当前 {current}，请刷新后重试")
-                    if current == "live" and payload.get("confirmation") != "确认执行":
-                        raise WorkbenchError("实时账户执行需输入口令「确认执行」")
                     command_payload["plan_hash"] = plan_hash
                     command_payload["expected_mode"] = payload.get("expected_mode")
                 elif type_ == "cancel_plan" and isinstance(payload.get("plan_hash"), str):
@@ -767,9 +798,10 @@ def create_app(home=None, dist=None, config=None, analytics=None, series=None, c
         _app.state.scheduler.start()
         try:
             await _app.state.push.start()
-            # 两个 MCP 端点各自的 session manager 都要在 lifespan 里启动（/mcp 与 /mcp/ro）。
+            # 三个 MCP 端点各自的 session manager 都要在 lifespan 里启动（/mcp、/mcp/ro、/mcp/chat）。
             async with mcp_app.router.lifespan_context(mcp_app), \
-                    mcp_ro_app.router.lifespan_context(mcp_ro_app):
+                    mcp_ro_app.router.lifespan_context(mcp_ro_app), \
+                    mcp_chat_app.router.lifespan_context(mcp_chat_app):
                 yield
         finally:
             await _app.state.push.stop()
@@ -983,6 +1015,8 @@ def create_app(home=None, dist=None, config=None, analytics=None, series=None, c
                        "v3_sdk", "v3_headless",
                        # 单大脑架构（pi.dev）：8 维全量证据包 + 决策事后校准 + Pi 大脑适配器
                        "v3_dossier", "v3_calibration", "pi_brain",
+                       # 本地多市场 SQLite 模拟交易引擎与全机会自动交易管道（10 万 CNY 共享资金池）
+                       "v3_paper",
                        # 2026-09-20：规格 §8.3 监控落地——Prometheus 文本出口 ``/metrics``。
                        # 必须排在下面的 ``/{path:path}`` 静态兜底之前注册，否则会被 SPA
                        # 兜底当成静态路径吃掉（返回 index.html，而不是指标文本）。
@@ -1024,23 +1058,33 @@ def create_app(home=None, dist=None, config=None, analytics=None, series=None, c
         }
 
         def collect():
+            from concurrent.futures import ThreadPoolExecutor
+
             out = {}
             errors = []
-            for key, (tool, payload) in wanted.items():
-                envelope = v3_run(tool, payload)
-                if envelope.get("ok"):
-                    out[key] = envelope.get("value")
-                else:
-                    out[key] = None
-                    errors.append({"tool": tool, "error": envelope.get("error")})
+
+            def _run_one(item):
+                key, (tool, payload) = item
+                return key, tool, v3_run(tool, payload)
+
+            with ThreadPoolExecutor(max_workers=len(wanted), thread_name_prefix="v3-ov") as pool:
+                for key, tool, envelope in pool.map(_run_one, wanted.items()):
+                    if envelope.get("ok"):
+                        out[key] = envelope.get("value")
+                    else:
+                        out[key] = None
+                        errors.append({"tool": tool, "error": envelope.get("error")})
             return out, errors
 
         values, errors = await asyncio.to_thread(collect)
+        paper_summary = await asyncio.to_thread(lambda: paper_trading.get_engine(home).account_summary())
         content = {
             "ok": True,
             "mode": read_mode(home),
+            "trading_engine": "local_paper_sqlite",
+            "paper_account": paper_summary,
             "generated_at": datetime.now(timezone.utc).isoformat(),
-            "source": "platform/v3（复用既有 56 工具面的同一 handle）",
+            "source": "platform/v3（本地 SQLite 模拟盘 + 平台工具面）",
             **values,
             "errors": errors,
         }
@@ -1126,6 +1170,18 @@ def create_app(home=None, dist=None, config=None, analytics=None, series=None, c
     app.state.mcp_ro_discovery = mcp_discovery.register_readonly(
         mcp_ro_server, bound_tools, v3_bridge, ro_annotations)
 
+    # /mcp/chat：Pi Agent 对话面。同一实现、同一目录；call_tool 放行工作台全部只读数据
+    # （含此前 /mcp/ro 因无 annotations 拒绝的基础只读件，以及 v3_credentials 状态）
+    # 与用户确认的本地模拟盘操作。/mcp/ro 继续给研究 profile 做只读闸门。
+    mcp_chat_server = MCPServer(name=f"{mcp_tools.SERVER_NAME}-chat",
+                                version=mcp_tools.SERVER_VERSION)
+    mcp_chat_app = mcp_chat_server.streamable_http_app(
+        streamable_http_path=mcp_discovery.CHAT_SURFACE_PATH, json_response=True)
+    app.state.mcp_chat = mcp_chat_server
+    app.state.mcp_chat_app = mcp_chat_app
+    app.state.mcp_chat_discovery = mcp_discovery.register_chat(
+        mcp_chat_server, bound_tools, v3_bridge, ro_annotations)
+
     # /mcp：MCP streamable-http 端点（规格 §3.6，SDK 挂载）。
     # 有意差异 10：不用 ``app.mount("/mcp", mcp_app)``——Starlette 的 Mount 只匹配
     # ``/mcp/...``，裸 ``/mcp`` 会由 redirect_slashes 变成 307 跳转；MCP 客户端（含
@@ -1137,6 +1193,7 @@ def create_app(home=None, dist=None, config=None, analytics=None, series=None, c
     # 端点，不是 ``/api/v3/*`` 路由，路由⇄工具双射的推导式不受影响。
     app.router.routes.extend(mcp_app.routes)
     app.router.routes.extend(mcp_ro_app.routes)
+    app.router.routes.extend(mcp_chat_app.routes)
 
     @app.get("/{path:path}")
     async def static_files(path: str):

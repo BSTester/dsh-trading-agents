@@ -308,7 +308,7 @@ export default function BrainPage() {
             </Text>
           </Space>
           <Text>
-            评估产出（PET）：<b style={MONO}>{proposals.length}</b> 条调仓建议已成文，待人工审批（研究侧不下单、不启用策略）
+            评估产出（PET）：<b style={MONO}>{proposals.length}</b> 条调仓建议已成文（开启全机会自动交易时将提交本地 SQLite 模拟盘）
           </Text>
         </Space>
       ),
@@ -500,7 +500,7 @@ export default function BrainPage() {
         }
         extra={
           <Space size={12} wrap>
-            <Badge status={mode === "live" ? "error" : "processing"} text={mode === "live" ? "LIVE 实盘" : mode ? "SIM 模拟盘" : "模式未知"} />
+            <Badge status="processing" text="本地模拟盘" />
             <Text style={{ ...MONO, fontSize: 12 }}>权益 {fmt.money(ov && ov.equity && ov.equity.current)}</Text>
             <Typography.Link onClick={refreshAll}>刷新</Typography.Link>
           </Space>
@@ -806,7 +806,7 @@ export default function BrainPage() {
                     children: (
                       <Text style={{ fontSize: 12 }}>
                         {proposals.length} 条提案（增持 {increases} / 减持 {decreases}）· 每标的权重上限{" "}
-                        <span style={MONO}>{fmt.dash(stages.PRT && stages.PRT.weightPctPerName)}%</span> · 待人工审批，研究侧不下单
+                        <span style={MONO}>{fmt.dash(stages.PRT && stages.PRT.weightPctPerName)}%</span> · 纳入本地模拟盘风控与自动交易队列
                       </Text>
                     ),
                   },
@@ -956,7 +956,7 @@ export default function BrainPage() {
       >
         <Text style={{ fontSize: 12 }}>
           {run
-            ? `${proposals.length} 条调仓提案（${label} ${market} · ${fmt.stamp(run.asOf)}），经工作台人工审批后执行`
+            ? `${proposals.length} 条调仓提案（${label} ${market} · ${fmt.stamp(run.asOf)}），可在本地模拟交易页查看自动执行与审计日志`
             : "当前无流水线提案记录"}
         </Text>
       </ProCard>

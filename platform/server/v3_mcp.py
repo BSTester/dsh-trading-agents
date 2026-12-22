@@ -64,6 +64,16 @@ NON_READONLY_PATHS = frozenset({
     "/api/v3/brain/pi/analyze",      # 触发 Pi 单大脑综合分析（只读研究，不触发交易）
     "/api/v3/brain/pi/chat",         # 触发 Pi 单大脑交互对话（只读研究，不触发交易）
     "/api/v3/brain/pi/publish",      # 将 Pi 单大脑分析报告一键发布到工作台研报 store（改服务端状态）
+    "/api/v3/brain/pi/auth/login",   # 发起 Pi 渠道登录（页面人工操作，不回显密钥）
+    "/api/v3/brain/pi/auth/submit",  # 提交授权回调/API Key（只写入登录进程，不回显）
+    "/api/v3/brain/pi/auth/cancel",  # 取消进行中的 Pi 登录
+    "/api/v3/brain/pi/auth/logout",  # 退出某个 Pi 渠道登录
+    "/api/v3/paper/order",           # 本地 SQLite 模拟盘下单（港/美/A 股 10 万 CNY 共享资金池）
+    "/api/v3/paper/cancel",          # 本地 SQLite 模拟盘撤单
+    "/api/v3/paper/config",          # 修改本地模拟盘自动交易开关与风控/滑点参数
+    "/api/v3/paper/reset",           # 重置本地模拟账户至初始本金（默认 100,000 CNY）
+    "/api/v3/paper/opportunity",     # 向自动交易引擎提交单条/批量交易机会（幂等）
+    "/api/v3/paper/scan-opportunities",  # 扫描港/美/A 股机会并自动执行本地模拟交易
 })
 
 #: 桥内封死的动作（**先于** endpoint 调用判定，口令/参数都改变不了这条分支）。
@@ -96,6 +106,12 @@ TOOL_DOCS = {
     "/api/v3/brain/pi/analyze": "综合分析：并发采集证据包与冲突矩阵，输出结构化研判与反向证伪。",
     "/api/v3/brain/pi/chat": "交互式研究对话（支持附带标的自动挂载最新证据包、实时引导与中止）。",
     "/api/v3/brain/pi/publish": "将分析正文与来源发布到工作台研报库（供研究页查看与 PDF/MD 导出）。",
+    "/api/v3/brain/pi/auth": "Pi 渠道登录状态与进行中的授权会话（授权链接/设备码/提示；绝不回显密钥或 token）。"
+                             + _READ_NOTE,
+    "/api/v3/brain/pi/auth/login": "发起 Pi 渠道登录。OAuth 返回可点击授权入口；API Key 渠道等待页面提交。不回显密钥。",
+    "/api/v3/brain/pi/auth/submit": "把授权回调地址、授权码或 API Key 提交给进行中的登录进程。响应不回显提交值。",
+    "/api/v3/brain/pi/auth/cancel": "取消当前进行中的 Pi 登录会话。",
+    "/api/v3/brain/pi/auth/logout": "退出指定 Pi 渠道的本地登录凭据。环境变量与 models.json 不受影响。",
     "/api/v3/dossier": "标的证据包（行情/资金/基本面/量化ML/宏观事件/新闻情绪/账户风控/历史校准）并发聚合，"
                        "附带数据覆盖率 coverage 与跨维度冲突矩阵 conflict_matrix。"
                        + _READ_NOTE,
@@ -272,7 +288,21 @@ TOOL_DOCS = {
     "/api/v3/strategy": "最近一轮研究流水线（PDAT→PET）结果；从未运行过 → run=null 并说明。"
                         + _READ_NOTE,
     "/api/v3/strategy/run": "跑一轮 PDAT→PAAT→PCPT→PRT→PET 研究流水线并落盘（topN/window/universe/market）；"
-                            "**不下单**：产物只是调仓建议提案，执行仍走工作台受约束入口。",
+                            "开启自动交易后将提案自动提交至本地 SQLite 模拟盘执行（10 万 CNY 跨市场共享资金池）。",
+    "/api/v3/paper/account": "查询本地 SQLite 模拟账户总览：总资产、可用共享现金（默认 100,000 CNY）、"
+                             "港/美/A 股持仓与汇率换算明细（含来源与 as_of）、自动交易开关与参数。"
+                             + _READ_NOTE,
+    "/api/v3/paper/orders": "查询本地模拟盘委托历史（支持按 market / status / limit 筛选）。" + _READ_NOTE,
+    "/api/v3/paper/fills": "查询本地模拟盘成交明细与费用/已实现盈亏记录。" + _READ_NOTE,
+    "/api/v3/paper/ledger": "查询本地模拟盘资金流水（初始化、重置、买入扣款、卖出回款与费用）。" + _READ_NOTE,
+    "/api/v3/paper/auto-trades": "查询全机会自动交易执行审计日志（executed / skipped / rejected / duplicate_skipped）。"
+                                 + _READ_NOTE,
+    "/api/v3/paper/order": "在本地 SQLite 模拟盘直接下单（支持 SH/SZ/BJ/HK/US，MARKET/LIMIT，含手数/T+1/汇率/费用模拟）。",
+    "/api/v3/paper/cancel": "撤销本地模拟盘在途限价委托。",
+    "/api/v3/paper/config": "更新本地模拟盘自动交易总开关、风控仓位上限、滑点与允许市场列表。",
+    "/api/v3/paper/reset": "重置本地模拟盘至初始资金（默认 100,000 CNY，清空持仓、委托与成交）。",
+    "/api/v3/paper/opportunity": "向自动交易引擎提交单条或批量交易机会，按幂等去重与风控护栏自动执行本地模拟交易。",
+    "/api/v3/paper/scan-opportunities": "触发港股/美股/A 股多市场真实日线信号扫描，并将发现的机会自动提交至本地模拟盘执行。",
     "/api/v3/tools": "六域工具目录（data/alpha/ml/risk/execution/ecosystem）：工作台工具面 + V3 本地计算；"
                      "?domain= 可只看一域。"
                      + _READ_NOTE,
@@ -341,6 +371,8 @@ PARAM_DOCS = {
     "depth": "全维证据包采集深度：quick（快路径）或 full（全量，含 ML 模型与宏观，缺省 full）",
     "save": "是否把生成的证据包落盘 SQLite（true|false，缺省 true）",
     "check_providers": "是否逐个探测主流 AI 订阅/API 就绪状态（true|false，缺省 true）",
+    "refresh_fx": "是否强制刷新多币种汇率（true|false，缺省 false）",
+    "status": "按状态筛选（如 filled / submitted / cancelled / executed / skipped）",
 }
 #: 同名不同义的少数端点在此写清（键为 (路径, 参数名)）。
 PARAM_DOCS_OVERRIDES = {
@@ -365,6 +397,7 @@ PARAM_DOCS_OVERRIDES = {
     ("/api/v3/risk/funding-check", "price"): "下单价格（与 qty 一起算订单金额）",
     ("/api/v3/risk/funding-check", "side"): "交易方向：BUY / SELL（只作读数标注，不改变闸门语义）",
     ("/api/v3/risk/analytics", "details"): "true 时附带逐日明细（净值/回撤序列），false 只给汇总量",
+    ("/api/v3/sources/status", "refresh"): "true 时强制并发实时重探（总预算 ≤ 5s），false 默认优先返回最近落盘缓存",
     ("/api/v3/sdk/sessions", "session"): "只看某个会话 id（缺省聚合全部会话）",
     ("/api/v3/sdk/sessions", "since"): "从第几条事件开始回放（事件环下标，缺省 0）",
     ("/api/v3/headless/log", "offset"): "分页起点（缺省 0）",
@@ -461,6 +494,59 @@ REQUEST_PARAMS = {
         _p("rating", "str", "评级：Buy/Overweight/Hold/Underweight/Sell 或 BUY/HOLD/SELL/WATCH"),
         _p("report", "str", "研报 Markdown 正文"),
         _p("dossier_id", "str", "关联的 8 维证据包 ID（可选，自动补全来源引用）"),
+    ),
+    "/api/v3/brain/pi/auth/login": (
+        _p("provider", "str", "渠道 ID，如 openai / deepseek / github-copilot", required=True),
+        _p("method", "str", "oauth 或 api_key；缺省按渠道默认形态"),
+    ),
+    "/api/v3/brain/pi/auth/submit": (
+        _p("value", "str", "授权回调地址、授权码、设备码后续输入或 API Key；服务端不回显", required=True),
+    ),
+    "/api/v3/brain/pi/auth/logout": (
+        _p("provider", "str", "要退出登录的渠道 ID", required=True),
+    ),
+    "/api/v3/paper/order": (
+        _p("symbol", "str", "标的代码（SH.600519 / SZ.000001 / HK.00700 / US.AAPL）", required=True),
+        _p("side", "str", "交易方向：BUY 或 SELL", required=True),
+        _p("qty", "int", "委托数量（A 股 100 股整数倍、港股按手数、美股 1 股起）", required=True, minimum=1),
+        _p("order_type", "str", "委托类型：MARKET（默认）或 LIMIT"),
+        _p("price", "number", "限价或参考成交价（本地币种，未传时市价单自动取最新真实行情）"),
+        _p("market_price", "number", "显式参考市价（可选）"),
+        _p("client_order_id", "str", "幂等委托编号（可选）"),
+        _p("reason", "str", "下单说明（可选）"),
+    ),
+    "/api/v3/paper/cancel": (
+        _p("order_id", "str", "待撤销的本地模拟盘订单号（如 PORD-...）", required=True),
+    ),
+    "/api/v3/paper/config": (
+        _p("auto_trade_enabled", "bool", "是否开启全机会自动交易（默认 true）"),
+        _p("max_order_pct", "number", "单笔委托占总资产上限（%，1..100）"),
+        _p("max_position_pct", "number", "单标的总持仓上限（%，1..100）"),
+        _p("max_total_exposure_pct", "number", "跨市场总持仓敞口上限（%，5..100）"),
+        _p("min_cash_reserve_pct", "number", "最低留存现金比例（%，0..90）"),
+        _p("default_order_pct", "number", "自动交易默认单笔目标仓位（%，1..50）"),
+        _p("slippage_bps", "number", "模拟滑点（基点 bps，0..200）"),
+        _p("cooldown_minutes", "int", "同标的自动交易冷却期（分钟，0..1440）", minimum=0, maximum=1440),
+        _p("allow_markets", "str_list", "允许自动交易的市场列表（SH / HK / US）"),
+    ),
+    "/api/v3/paper/reset": (
+        _p("initial_capital", "number", "重置后的初始资金（CNY，缺省 100000）"),
+        _p("auto_trade_enabled", "bool", "重置后是否开启自动交易（可选）"),
+        _p("clear_auto_log", "bool", "是否同步清空自动交易审计日志（缺省 true）"),
+    ),
+    "/api/v3/paper/opportunity": (
+        _p("symbol", "str", "单条机会标的代码（与 opportunities 二选一）"),
+        _p("action", "str", "交易方向：BUY / SELL / 增持 / 减持"),
+        _p("source_kind", "str", "机会来源（strategy_run / pi_brain / factor_signal / research_proposal 等）"),
+        _p("opportunity_id", "str", "机会唯一编号（用于幂等去重）"),
+        _p("target_weight_pct", "number", "目标仓位百分比（可选）"),
+        _p("price", "number", "参考价（本地币种，可选）"),
+        _p("reason", "str", "机会依据说明（可选）"),
+        _p("force_enable", "bool", "忽略总开关强制执行本次机会（缺省 false）"),
+    ),
+    "/api/v3/paper/scan-opportunities": (
+        _p("markets", "str_list", "要扫描的市场列表（缺省 SH/HK/US）"),
+        _p("tickers", "str_list", "显式指定扫描的标的列表（可选）"),
     ),
 }
 

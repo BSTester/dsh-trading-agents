@@ -16,6 +16,9 @@ platform/web-pro/dist/
 # Electron 桌面壳：依赖与打包产物
 desktop/node_modules/
 desktop/dist/
+desktop/win-runtime/
+desktop/mac-runtime/
+desktop/.runtime-cache/
 
 # V3 SQLite 持久化层（server/v3_db.py）：缺省落在 $DSH_HOME，不在仓库；
 # 防止把本地库（QUANT_V3_DATA=platform/data 时）误提交进来。

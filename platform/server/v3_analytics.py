@@ -76,7 +76,7 @@ from typing import Optional
 from fastapi import Request
 from starlette.responses import JSONResponse
 
-from server import v3_db, v3_math, v3_ml, v3_universe
+from server import paper_autotrade, v3_db, v3_math, v3_ml, v3_universe
 # FR-DATA-003：历史数据读取一律经 ``server.data.cache``（PIT 唯一入口）。本模块不再自己
 # 写 ``announced_at <= as_of`` / ``date <= as_of`` / ``ts <= today`` 的过滤，也不自己开
 # 只读连接——口径与连接方式都收敛到那一个模块。
@@ -581,6 +581,11 @@ def _resolve_portfolio(v3_run, home, explicit, market=None):
         # 该市场的 frozen 计划不足 2 只 → 继续看该市场宇宙（不把别的市场混进来）
     elif weights:
         return weights, source, None, None
+    if market == "ALL":
+        weights, src_text, uni_src, err_note = v3_universe.resolve_all_markets_portfolio(v3_run)
+        if weights:
+            return weights, src_text, uni_src, None
+        return None, err_note or "全三市场当前无真实持仓", None, "market/no-universe"
     if market:
         universe = v3_universe.resolve_universe(v3_run, home, market)
         if universe is None:
@@ -588,14 +593,21 @@ def _resolve_portfolio(v3_run, home, explicit, market=None):
             return (None, f"该市场没有配置自选池、也没有真实持仓"
                           + (f"（{detail}）" if detail else ""), None, "market/no-universe")
         names = list(universe.get("tickers") or [])[:WATCHLIST_LIMIT]
+        source_text = str(universe.get("source") or "")
+        supplemented = False
+        if len(names) == 1 and not source_text.startswith("config/"):
+            names, source_text, supplemented = v3_universe.supplement_universe_for_cross_section(
+                names, market, min_count=2, target_count=WATCHLIST_LIMIT, base_source=source_text
+            )
         equal, equal_source = v3_math.watchlist_equal_weights(names, WATCHLIST_LIMIT)
         if equal:
             # 配置自选池时沿用既有文案（portfolioSource 口径不变）；池子来自真实持仓
-            # （没有配置池）时把来源写进文案，避免把持仓宇宙说成「自选池」
-            source_text = str(universe.get("source") or "")
-            if source_text and not source_text.startswith("config/"):
+            # （或持仓仅 1 只以观察池补齐）时把来源写进文案，保持口径透明
+            if supplemented:
+                equal_source = f"持仓+观察池补齐等权（{len(names)} 只，来源 {source_text}）"
+            elif source_text and not source_text.startswith("config/"):
                 equal_source = f"自选池等权（{len(names)} 只，来源 {source_text}）"
-            return equal, equal_source, universe.get("source"), None
+            return equal, equal_source, source_text or universe.get("source"), None
         return (None, f"该市场宇宙为空（market={market}）", universe.get("source"),
                 "market/no-universe")
     weights, source = v3_math.watchlist_equal_weights(read_watchlist(home), WATCHLIST_LIMIT)
@@ -652,10 +664,14 @@ def risk_analytics(v3_run, home, limit=250, confidence=0.95, benchmark=None,
 
         code = None
         if market is not None:
-            code = v3_universe.normalize_market(market)
-            if code is None:
-                return _error("market/bad-market", "market 需为 SH / HK / US",
-                              market=str(market))
+            raw_mkt = str(market).strip().upper()
+            if raw_mkt == "ALL":
+                code = "ALL"
+            else:
+                code = v3_universe.normalize_market(market)
+                if code is None:
+                    return _error("market/bad-market", "market 需为 ALL / SH / HK / US",
+                                  market=str(market))
 
         explicit = None
         if weights_raw not in (None, "", {}):
@@ -688,6 +704,20 @@ def risk_analytics(v3_run, home, limit=250, confidence=0.95, benchmark=None,
         if benchmark_ticker:
             benchmark_note = (f"基准由请求显式指定：{benchmark_ticker}"
                               + ("（显式值优先，不按 market 改写）" if code else ""))
+        elif code == "ALL":
+            # 跨三市场共享组合：按 US.SPY -> SH.000300 -> HK.800000 探测可用参考基准
+            resolved = (
+                v3_universe.benchmark_for("US", v3_run)
+                or v3_universe.benchmark_for("SH", v3_run)
+                or v3_universe.benchmark_for("HK", v3_run)
+            )
+            if resolved is None:
+                benchmark_ticker = ""
+                benchmark_note = "跨三市场共享组合：未探测到可用宽基基准，Beta/Alpha/IR 置空"
+            else:
+                benchmark_ticker = resolved["ticker"]
+                benchmark_source = resolved.get("source")
+                benchmark_note = f"跨三市场共享组合参考基准：{benchmark_ticker}"
         elif code:
             resolved = v3_universe.benchmark_for(code, v3_run)
             if resolved is None:
@@ -1033,6 +1063,11 @@ def factors_matrix_data(v3_run, home, tickers_raw=None, factor="mom_20", forward
                               market=code, detail=detail)
             universe_source = universe.get("source")
             names = list(universe.get("tickers") or [])[:FACTOR_DEFAULT_COUNT]
+            if len(names) == 1 and not str(universe_source or "").startswith("config/"):
+                names, universe_source, _ = v3_universe.supplement_universe_for_cross_section(
+                    names, code, min_count=2, target_count=FACTOR_DEFAULT_COUNT,
+                    base_source=str(universe_source or ""),
+                )
         else:
             names = read_watchlist(home)[:FACTOR_DEFAULT_COUNT]
         if len(names) < 2:
@@ -1742,7 +1777,7 @@ def strategy_run(v3_run, home, payload=None):
                              "；扩维因子无数据，仅用价量动量")
                           + "）"),
                 "riskLevel": "低" if (score or 0) > 0.5 else "中",
-                "action_hint": "经审批后由工作台受约束入口执行",
+                "action_hint": "已接入本地模拟盘自动交易引擎（10 万 CNY 跨市场共享资金池）",
             })
         for item in reduces:
             proposals.append({
@@ -1751,7 +1786,7 @@ def strategy_run(v3_run, home, payload=None):
                 "targetWeightPct": 0,
                 "basis": f"扩展综合 z={_plain(_rank_key(item))}（排名末位）",
                 "riskLevel": "中",
-                "action_hint": "经审批后由工作台受约束入口执行",
+                "action_hint": "已接入本地模拟盘自动交易引擎（10 万 CNY 跨市场共享资金池）",
             })
         stages["PET"] = {"proposals": len(proposals)}
 
@@ -1759,8 +1794,26 @@ def strategy_run(v3_run, home, payload=None):
                    "universe_source": universe_source, "stages": stages,
                    "proposals": proposals}
         persist_error = append_strategy_run(home, summary)
+        auto_trade = None
+        if proposals and payload.get("auto_trade", True) is not False:
+            try:
+                # 复用本轮已采集的最新真实收盘价作为参考价，避免二次行情请求
+                latest_prices = {}
+                for t_sym, t_bars in klines.items():
+                    if t_bars:
+                        c_val = t_bars[-1].get("c") if isinstance(t_bars[-1], dict) else None
+                        if c_val is not None:
+                            latest_prices[t_sym] = float(c_val)
+                auto_trade = paper_autotrade.process_strategy_proposals(
+                    home,
+                    summary,
+                    v3_run=v3_run,
+                    price_resolver=lambda s, _m=latest_prices: _m.get(s),
+                )
+            except Exception as auto_err:  # noqa: BLE001
+                auto_trade = {"ok": False, "error": str(auto_err)[:200]}
         result = {"ok": True, "run": summary, "market": code,
-                  "universe_source": universe_source}
+                  "universe_source": universe_source, "auto_trade": auto_trade}
         if persist_error:
             result["persistError"] = persist_error
             result["note"] = "流水线已完成，但结果落盘失败（GET /api/v3/strategy 可能读不到这一轮）"

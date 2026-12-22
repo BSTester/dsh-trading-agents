@@ -547,5 +547,51 @@ class ResearchRouteTests(unittest.TestCase):
             self.assertEqual(payload["error"]["code"], "market/bad-market")
 
 
+class SupplementAndAllMarketsTests(unittest.TestCase):
+    """P0-2：单市场持仓 <2 观察池补齐与全三市场共享组合权重解析。"""
+
+    def test_supplement_universe_for_single_holding(self):
+        tickers, source, supplemented = v3_universe.supplement_universe_for_cross_section(
+            ["SH.601318"], "SH", min_count=4, base_source="真实持仓（SH）",
+        )
+        self.assertTrue(supplemented)
+        self.assertEqual(tickers[0], "SH.601318")
+        self.assertGreaterEqual(len(tickers), 4)
+        self.assertIn("default_watchlist/SH", source)
+        self.assertEqual(len(tickers), len(set(tickers)))
+
+    def test_supplement_does_not_fabricate_when_empty(self):
+        tickers, source, supplemented = v3_universe.supplement_universe_for_cross_section(
+            [], "HK", min_count=4, base_source="真实持仓（HK）",
+        )
+        self.assertFalse(supplemented)
+        self.assertEqual(tickers, [])
+        self.assertEqual(source, "真实持仓（HK）")
+
+    def test_resolve_all_markets_portfolio_uses_mv_base_weights(self):
+        def wb_call(tool, payload):
+            if tool == "positions":
+                return {
+                    "ok": True,
+                    "value": {
+                        "source": "paper_trading/local_sqlite",
+                        "groups": [
+                            {"market": "SH", "positions": [{"code": "SH.601318", "qty": 100, "mv_base": 5000.0}]},
+                            {"market": "HK", "positions": [{"code": "HK.00700", "qty": 100, "mv_base": 30000.0}]},
+                            {"market": "US", "positions": [{"code": "US.AAPL", "qty": 10, "mv_base": 15000.0}]},
+                        ],
+                    },
+                }
+            return {"ok": False}
+
+        weights, source, universe_source, error = v3_universe.resolve_all_markets_portfolio(wb_call)
+        self.assertIsNone(error)
+        self.assertIn("全三市场", source)
+        self.assertIn("ALL", universe_source)
+        self.assertEqual(set(weights), {"SH.601318", "HK.00700", "US.AAPL"})
+        self.assertAlmostEqual(sum(weights.values()), 1.0, places=6)
+        self.assertAlmostEqual(weights["HK.00700"], 0.6, places=4)
+
+
 if __name__ == "__main__":
     unittest.main()

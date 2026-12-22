@@ -108,6 +108,21 @@ handler 调用**之前**（测试用 spy 断言零调用）。``list_tools`` 照
 「能调」），但每张非放行卡片标注 ``roCallable=false`` + 「只读面不可调用」，避免模型反复尝试。
 两个决策 profile（quant-headless / quant-sdk）的 ``quant-platform-mcp`` 指到 ``/mcp/ro``；
 值班链用的官方 ``headless`` profile 走全局 ``/mcp``，不受影响。
+
+对话面 ``/mcp/chat``（Pi Agent 对话专用）
+------------------------------------------
+``#/chat`` 背后的 Pi 进程需要读取工作台全部数据，并执行本地模拟盘操作。``/mcp/ro`` 继续
+给研究/决策 profile 做 fail-closed 只读闸门，不在那条面上放开写操作。对话面同样是
+discovery 形态（6 件），``call_tool`` 放行：
+
+* 全部只读工具，含基础面无 annotations 的 ``series`` / ``f10_detail`` / ``rt_ticker`` /
+  ``account_positions`` / ``rules`` / ``plan``；
+* ``v3_credentials`` 的 ``status`` / ``test``（``save`` / ``clear`` 仍在桥内封死，不回密钥）；
+* 用户确认的本地模拟盘与工作台写操作：下单、撤单、自动交易开关、重置账户、策略运行、
+  发布研报、改 Pi 配置、校准登记，以及同属本地模拟盘的机会提交/扫描。
+
+继续拒绝：富途 ``trade_*``、``switch_mode``、``plan_execute``、凭据写入、值班队列领取、
+维护删除、以及未列入放行集的其它写类。操作走既有 ``/api/v3/paper/*`` 风控与审计。
 """
 import inspect
 import os
@@ -155,6 +170,43 @@ DENIED_BY_POLICY_CODE = "mcp/denied-by-policy"
 DENIED_BY_POLICY_MESSAGE = "该工具不是只读，只读面 /mcp/ro 不放行；需要写操作请由人在工作台完成"
 #: 只读面 ``list_tools`` 卡片对非放行工具的标注（与拒绝码同一条边界的导航面）。
 RO_NOT_CALLABLE = "只读面不可调用"
+
+#: Pi Agent 对话专用 MCP 端点（全量只读 + 本地模拟盘操作；与 ``/mcp/ro`` 并列）。
+CHAT_SURFACE_PATH = "/mcp/chat"
+CHAT_DENIED_BY_POLICY_MESSAGE = (
+    "该工具不在 Agent 对话面放行范围内；富途实盘下单、实盘模式切换与凭据写入仍被禁止"
+)
+CHAT_NOT_CALLABLE = "对话面不可调用"
+
+#: 对话面允许的写类（全部走既有 HTTP 路由实现，含本地模拟盘风控与审计）。
+CHAT_WRITE_ALLOW = frozenset({
+    "v3_paper_order",
+    "v3_paper_cancel",
+    "v3_paper_config",
+    "v3_paper_reset",
+    "v3_paper_opportunity",
+    "v3_paper_scan_opportunities",
+    "v3_strategy_run",
+    "v3_brain_pi_publish",
+    "v3_brain_pi_config",
+    "v3_calibration_record",
+})
+
+#: 对话面继续拒绝的基础面写/交易/维护工具（读工具一律放行，含无 annotations 的基础只读件）。
+CHAT_DENIED_BASE = frozenset({
+    "switch_mode",
+    "plan_execute",
+    "trade_place",
+    "trade_modify",
+    "trade_cancel",
+    "research_tasks_claim",
+    "research_tasks_report",
+    "admin_cancel_run",
+    "admin_cancel_stale",
+    "admin_prune_runs",
+    "push_subscribe",
+    "push_unsubscribe",
+})
 
 
 class SurfaceError(ValueError):
@@ -386,11 +438,13 @@ def page_cards(cards, offset=0, limit=DEFAULT_PAGE):
 class DiscoveryProxy:
     """发现代理：目录来自既有注册表，转发交给同一批已注册函数对象。"""
 
-    def __init__(self, base_tools, bridge, base_definitions=None, ro_allowed=None):
+    def __init__(self, base_tools, bridge, base_definitions=None, ro_allowed=None,
+                 chat_allowed=None):
         """``base_tools``：``mcp_tools.build_tools`` 的产物（含 ``.fn``）；``bridge``：V3Bridge。
 
         ``ro_allowed``：只读面 ``/mcp/ro`` 的 call_tool 放行名集（None = 未配置 → **空集**，
         此时代理若被用作只读面会拒绝一切转发——fail-closed；``/mcp`` 面从不读这个集合）。
+        ``chat_allowed``：对话面 ``/mcp/chat`` 的放行名集（None = 未配置 → 空集）。
         """
         self.base_tools = {tool.name: tool for tool in base_tools}
         self.bridge = bridge
@@ -400,6 +454,7 @@ class DiscoveryProxy:
         #: discovery 模式下从注册面移出的工具名（``register`` 填；``direct`` 模式为空）。
         self.dropped = ()
         self.ro_allowed = frozenset(ro_allowed or ())
+        self.chat_allowed = frozenset(chat_allowed or ())
         #: 只读面判据的注册表 annotations 快照（``register_readonly`` 填；裸代理为空）。
         self.ro_annotations = {}
         self._validate_catalog()
@@ -436,13 +491,14 @@ class DiscoveryProxy:
         return f"工具目录为空（目录来自注册表，共 {len(self.catalog)} 件）"
 
     def search(self, domain=None, prefix=None, keyword=None, limit=DEFAULT_PAGE, offset=0,
-               ro=False):
+               ro=False, chat=False):
         """``list_tools`` 的载荷构造（纯函数，便于测试直接断言）。
 
         ``ro=True``（只读面 ``/mcp/ro``）时目录**照常全量检索**（「看到」不等于「能调」），
         但每张卡片追加 ``roCallable``（本面 ``call_tool`` 是否放行，与 ``readonly_denial``
         同一个集合判定），非放行卡片再标注 ``roNote``（「只读面不可调用」）——避免模型对着
         目录反复尝试注定被拒的调用。
+        ``chat=True``（对话面 ``/mcp/chat``）同样全量检索，卡片带 ``chatCallable``。
         """
         if domain and domain not in DOMAINS:
             return mcp_tools.failure(
@@ -482,6 +538,17 @@ class DiscoveryProxy:
                 if not allowed:
                     card["roNote"] = (f"{RO_NOT_CALLABLE}：{DENIED_BY_POLICY_MESSAGE}"
                                       "（卡片字段 roCallable=false 即注定被拒，不要尝试）")
+        if chat:
+            payload["surface"] = {"path": CHAT_SURFACE_PATH, "chat": True}
+            payload["note"] += ("；本面是 Agent 对话面 /mcp/chat：call_tool 放行工作台全部只读"
+                               "数据（含凭据状态，不含密钥）以及本地模拟盘操作；富途实盘下单、"
+                               "实盘模式与凭据写入一律 mcp/denied-by-policy")
+            for card in payload["cards"]:
+                allowed = card["name"] in self.chat_allowed
+                card["chatCallable"] = allowed
+                if not allowed:
+                    card["chatNote"] = (f"{CHAT_NOT_CALLABLE}：{CHAT_DENIED_BY_POLICY_MESSAGE}"
+                                        "（卡片字段 chatCallable=false 即注定被拒，不要尝试）")
         if next_offset is not None:
             payload["next_offset"] = next_offset
         if not cards:
@@ -502,6 +569,15 @@ class DiscoveryProxy:
             DENIED_BY_POLICY_CODE,
             f"{DENIED_BY_POLICY_MESSAGE}（call_tool 名 {name!r} 的注册表 annotations 没有 "
             "readOnlyHint=true；只读面用 list_tools 卡片的 roCallable 字段区分可转发/不可转发）")
+
+    def chat_denial(self, name):
+        """对话面 ``call_tool`` 闸门：非放行内层工具 → ``mcp/denied-by-policy``，否则 ``None``。"""
+        if name in self.chat_allowed or self.catalog.get(name) is None:
+            return None
+        return mcp_tools.failure(
+            DENIED_BY_POLICY_CODE,
+            f"{CHAT_DENIED_BY_POLICY_MESSAGE}（call_tool 名 {name!r} 不在 /mcp/chat 放行集；"
+            "对话面用 list_tools 卡片的 chatCallable 字段区分可转发/不可转发）")
 
     def unknown_tool(self, name):
         """未知工具名 → 明确错误（含「可用 list_tools 检索」提示，绝不静默返回空）。"""
@@ -603,10 +679,11 @@ def call_tool_signature():
     ]
 
 
-def list_tools_binding(proxy, ro=False):
+def list_tools_binding(proxy, ro=False, chat=False):
     """``list_tools`` 的注册函数（``__signature__`` 表达字段集，与直连面同一手法）。
 
     ``ro=True``：只读面的检索入口——同一份目录，卡片带 ``roCallable``/``roNote`` 标注。
+    ``chat=True``：对话面的检索入口——卡片带 ``chatCallable``/``chatNote`` 标注。
     """
     def fn(**kwargs):
         provided = {key: value for key, value in kwargs.items()
@@ -615,7 +692,7 @@ def list_tools_binding(proxy, ro=False):
             domain=provided.get("domain"), prefix=provided.get("prefix"),
             keyword=provided.get("keyword"),
             limit=provided.get("limit") or DEFAULT_PAGE,
-            offset=provided.get("offset") or 0, ro=ro)
+            offset=provided.get("offset") or 0, ro=ro, chat=chat)
         return mcp_tools.tool_result(payload, is_error=False)
 
     fn.__name__ = LIST_TOOL
@@ -624,6 +701,11 @@ def list_tools_binding(proxy, ro=False):
                       "（名字 + 一句话用途 + 必填参数名，不含完整 schema），支持分页。"
                       "每张卡片带 roCallable：false 的卡片标注「只读面不可调用」——本面 call_tool "
                       "只放行只读工具，需要写操作请由人在工作台完成。")
+    elif chat:
+        fn.__doc__ = ("检索平台工具面（Agent 对话面 /mcp/chat 版）：按关键词/域/前缀过滤，返回精简卡片"
+                      "（名字 + 一句话用途 + 必填参数名，不含完整 schema），支持分页。"
+                      "每张卡片带 chatCallable：false 的卡片标注「对话面不可调用」。本面放行"
+                      "工作台全部只读数据与本地模拟盘操作，拒绝富途实盘下单与实盘模式。")
     else:
         fn.__doc__ = ("检索平台工具面：按关键词/域/前缀过滤，返回精简卡片"
                       "（名字 + 一句话用途 + 必填参数名，不含完整 schema），支持分页。"
@@ -633,11 +715,12 @@ def list_tools_binding(proxy, ro=False):
     return fn
 
 
-def call_tool_binding(proxy, ro=False):
+def call_tool_binding(proxy, ro=False, chat=False):
     """``call_tool`` 的注册函数（转发给同一实现，返回同一信封）。
 
     ``ro=True``：只读面的转发入口——转发**之前**先过 ``proxy.readonly_denial`` 闸门
     （注册表 annotations 判定），非只读内层工具回 ``mcp/denied-by-policy``，绝不触达实现。
+    ``chat=True``：对话面的转发入口——先过 ``proxy.chat_denial``。
     """
     async def fn(**kwargs):
         provided = {key: value for key, value in kwargs.items()
@@ -645,6 +728,10 @@ def call_tool_binding(proxy, ro=False):
         name = provided.get("name")
         if ro:
             denial = proxy.readonly_denial(name)
+            if denial is not None:
+                return mcp_tools.tool_result(denial, is_error=False)
+        elif chat:
+            denial = proxy.chat_denial(name)
             if denial is not None:
                 return mcp_tools.tool_result(denial, is_error=False)
         result, _card, _target = await proxy.call(name, provided.get("arguments"))
@@ -656,6 +743,12 @@ def call_tool_binding(proxy, ro=False):
                       "name 必须精确匹配（先用 list_tools 检索，卡片 roCallable=true 才可调用），"
                       "arguments 是实参对象。非只读工具一律 mcp/denied-by-policy（只读面 /mcp/ro "
                       "不放行；需要写操作请由人在工作台完成）；未知工具名返回 mcp/unknown-tool。")
+    elif chat:
+        fn.__doc__ = ("转发调用 Agent 对话面放行的工具（与直连工具**同一份实现**、同一信封）："
+                      "name 必须精确匹配（先用 list_tools 检索，卡片 chatCallable=true 才可调用），"
+                      "arguments 是实参对象。放行工作台全部只读数据与本地模拟盘操作；"
+                      "富途实盘下单、实盘模式与凭据写入一律 mcp/denied-by-policy；"
+                      "未知工具名返回 mcp/unknown-tool。")
     else:
         fn.__doc__ = ("转发调用平台工具面里的任意工具（与直连工具**同一份实现**、同一信封）："
                       "name 必须精确匹配（先用 list_tools 检索），arguments 是实参对象。"
@@ -810,6 +903,76 @@ def register_readonly(server, base_tools, bridge, annotations):
     return proxy
 
 
+def chat_allow_set(catalog_names, bridge_definitions):
+    """对话面 ``/mcp/chat`` 的 ``call_tool`` 放行名集。
+
+    * 桥接只读件（endpoint 不在 ``NON_READONLY_PATHS``）放行；
+    * ``v3_credentials`` 放行（status/test；save/clear 仍由桥内封死）；
+    * ``CHAT_WRITE_ALLOW`` 里的本地模拟盘与工作台写操作放行；
+    * 基础面工具除 ``CHAT_DENIED_BASE`` 外一律放行（含无 annotations 的只读件）；
+    * 其余桥接写类不放行。
+    """
+    path_of = {definition.name: definition.endpoint for definition in bridge_definitions}
+    allowed = set(DIRECT_KEEP)
+    for name in catalog_names:
+        endpoint = path_of.get(name)
+        if endpoint:
+            if endpoint == v3_mcp.CREDENTIALS_PATH:
+                allowed.add(name)
+            elif endpoint in v3_mcp.NON_READONLY_PATHS:
+                if name in CHAT_WRITE_ALLOW:
+                    allowed.add(name)
+            else:
+                allowed.add(name)
+        elif name not in CHAT_DENIED_BASE:
+            allowed.add(name)
+    return frozenset(allowed)
+
+
+def register_chat(server, base_tools, bridge, annotations):
+    """对话面 ``/mcp/chat`` 的注册：discovery 形态 + 全量只读 + 本地模拟盘操作。
+
+    与 ``register_readonly`` 同一手法：第二个/第三个 ``MCPServer`` 从零登记 6 件，
+    直连保留件复用同一函数对象。``call_tool`` 带 ``chat_denial`` 闸门，且因能转发
+    本地模拟盘写操作而如实标 ``readOnlyHint=False``。
+    """
+    from mcp.types import ToolAnnotations
+
+    proxy = DiscoveryProxy(base_tools, bridge)
+    proxy.chat_allowed = chat_allow_set(proxy.catalog, bridge.definitions)
+    proxy.ro_annotations = dict(annotations)
+    base_by_name = {tool.name: tool for tool in base_tools}
+    list_fn = list_tools_binding(proxy, chat=True)
+    call_fn = call_tool_binding(proxy, chat=True)
+    with mcp_tools.schema_warning_filter():
+        for name in DIRECT_KEEP:
+            if name in bridge.bound:
+                bound = bridge.bound[name]
+            elif name in base_by_name:
+                bound = base_by_name[name].fn
+            else:
+                raise AssertionError(f"DIRECT_KEEP 的 {name} 不在任何注册表里")  # pragma: no cover
+            server.add_tool(bound, name=name, description=bound.__doc__,
+                            annotations=annotations.get(name),
+                            meta=concurrency_meta(name, annotations.get(name)),
+                            structured_output=False)
+        list_annotations = ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                           idempotentHint=True, openWorldHint=False)
+        server.add_tool(list_fn, name=LIST_TOOL, description=list_fn.__doc__,
+                        annotations=list_annotations,
+                        meta=concurrency_meta(LIST_TOOL, list_annotations),
+                        structured_output=False)
+        call_annotations = ToolAnnotations(readOnlyHint=False, destructiveHint=False,
+                                           idempotentHint=False, openWorldHint=True)
+        server.add_tool(call_fn, name=CALL_TOOL, description=call_fn.__doc__,
+                        annotations=call_annotations,
+                        meta=concurrency_meta(CALL_TOOL, call_annotations),
+                        structured_output=False)
+        mcp_tools.forbid_extra_fields(server, PROXY_NAMES + DIRECT_KEEP)
+    proxy.dropped = ()
+    return proxy
+
+
 def surface_names(server):
     """当前 ``MCPServer`` 上真实注册的工具名（装配后自检/报告用）。"""
     import asyncio
@@ -817,12 +980,16 @@ def surface_names(server):
 
 
 __all__ = [
-    "CALL_TOOL", "DENIED_BY_POLICY_CODE", "DENIED_BY_POLICY_MESSAGE", "DEFAULT_PAGE",
+    "CALL_TOOL", "CHAT_DENIED_BASE", "CHAT_DENIED_BY_POLICY_MESSAGE", "CHAT_NOT_CALLABLE",
+    "CHAT_SURFACE_PATH", "CHAT_WRITE_ALLOW", "DENIED_BY_POLICY_CODE",
+    "DENIED_BY_POLICY_MESSAGE", "DEFAULT_PAGE",
     "DEFAULT_SURFACE", "DIRECT", "DIRECT_KEEP", "DISCOVERY", "DOMAINS", "DiscoveryProxy",
     "LIST_TOOL", "MAX_PAGE", "PROXY_NAMES", "READONLY_SURFACE_PATH", "RO_NOT_CALLABLE",
     "SURFACE_ENV", "SURFACES", "SurfaceError", "ToolCard", "WORKBENCH_DOMAIN", "build_catalog",
-    "call_tool_binding", "call_tool_signature", "concurrency_meta", "list_tools_binding",
+    "call_tool_binding", "call_tool_signature", "chat_allow_set", "concurrency_meta",
+    "list_tools_binding",
     "list_tools_signature", "match_cards", "page_cards", "purpose_of", "readonly_allow_set",
-    "register", "register_readonly", "registry_annotations", "render_facts", "resolve_surface",
+    "register", "register_chat", "register_readonly", "registry_annotations", "render_facts",
+    "resolve_surface",
     "surface_names",
 ]

@@ -1,7 +1,8 @@
 """服务配置（规格 §3.7）：~/.dsh/trading-platform.json 的 service 节可覆盖默认值。
 
-优先级：环境变量 TRADING_SERVICE_PORT > 配置文件 > 默认（env 覆盖在缺文件时同样生效——
-集成测试正是用「临时 DSH_HOME + TRADING_SERVICE_PORT=0」起服务的）。
+优先级：环境变量 TRADING_SERVICE_PORT > QUANT_WORKBENCH_PORT > 配置文件 > 默认（env 覆盖在缺文件时同样生效——
+集成测试正是用「临时 DSH_HOME + TRADING_SERVICE_PORT=0」起服务的）。桌面壳同时传
+``QUANT_WORKBENCH_PORT`` 与 ``TRADING_SERVICE_PORT``，后者优先。
 这是 Node 服务层 config.mjs 原实现（已退役，见 git 历史 ``aaa5f42^``）的 Python 移植版，
 语义逐条对齐。
 """
@@ -55,6 +56,9 @@ def load_config(home=None):
         if isinstance(surface, str) and surface.strip():
             merged["mcp_surface"] = surface.strip()
     env = os.environ.get("TRADING_SERVICE_PORT")
+    if env in (None, ""):
+        # 桌面壳传 QUANT_WORKBENCH_PORT；服务层原先只认 TRADING_SERVICE_PORT。
+        env = os.environ.get("QUANT_WORKBENCH_PORT")
     if env not in (None, ""):
         try:
             env_port = int(env)

@@ -443,8 +443,11 @@ class SettingsTests(V3OpsTestCase):
     def test_trading_mode_and_data_sources(self):
         with unittest.mock.patch.dict(os.environ, {}, clear=True):
             body = self.get("/api/v3/settings")
-        self.assertEqual(body["trading_mode"], "sim")  # 模式文件缺失 = sim（服务口径）
-        self.assertIn("switch_mode", body["mode_note"])
+        self.assertEqual(body["trading_mode"], "sim")  # 模式文件缺失 = sim（仅本地模拟盘）
+        self.assertIn("本地 SQLite 模拟交易", body["mode_note"])
+        self.assertTrue(body.get("live_trading_removed"))
+        self.assertEqual(body.get("trading_engine"), "local_paper_sqlite")
+        self.assertEqual(body["paper_trading"]["initial_capital"], 100000.0)
         names = [row["name"] for row in body["data_sources"]]
         # 2026-09-21 数据源政策：Tushare Pro 行随能力一并移除（5 → 4 行）
         self.assertEqual(len(names), 4)
@@ -542,16 +545,16 @@ class SettingsTests(V3OpsTestCase):
                          "复用缓存时不得把 as_of 刷成「刚刚测过」")
 
     def test_trading_mode_reads_service_mode_file(self):
-        # 服务真实模式 = 模式文件 trading-account-mode（store_access.read_mode 的口径）
+        # 即使旧模式文件残留 live，平台也强制运行在本地模拟交易（sim）
         self.write("trading-account-mode", "live")
         with unittest.mock.patch.dict(os.environ, {}, clear=True):
             body = self.get("/api/v3/settings")
-        self.assertEqual(body["trading_mode"], "live")
+        self.assertEqual(body["trading_mode"], "sim")
 
         self.write("trading-account-mode", "not-a-mode")
         with unittest.mock.patch.dict(os.environ, {}, clear=True):
             broken = self.get("/api/v3/settings")
-        self.assertEqual(broken["trading_mode"], "unknown")  # 绝不静默回退成 sim
+        self.assertEqual(broken["trading_mode"], "unknown")  # 损坏内容仍 fail-closed
         self.assertIn("模式文件读取失败", broken["mode_note"])
 
 
@@ -565,11 +568,14 @@ class ExecutionTests(V3OpsTestCase):
         self.assertEqual(body["positions"], self.fake.values["positions"]["value"])
         self.assertEqual(body["orders_open"], self.fake.values["orders_open"]["value"])
         self.assertEqual(body["deals_today"], self.fake.values["deals_today"]["value"])
+        self.assertEqual(body["trading_engine"], "local_paper_sqlite")
+        self.assertIn("paper_account", body)
+        self.assertIn("auto_trades", body)
         oms = body["oms"]
         for key in ("note", "confirmation", "nav", "nav_source", "stages", "orders"):
             self.assertIn(key, oms)
-        self.assertIn("工作台 Web", oms["note"])
-        self.assertIn("plan_execute", oms["note"])
+        self.assertIn("本地 SQLite 模拟引擎", oms["note"])
+        self.assertIn("已移除实盘模式与富途下单", oms["note"])
         self.assertEqual(oms["confirmation"], {"pending": [], "ttl_seconds": 300})
         self.assertEqual(oms["nav"], 100000.0)
         self.assertEqual(oms["nav_source"], "sim-ledger(equity.current)")

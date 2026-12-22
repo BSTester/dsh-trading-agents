@@ -299,14 +299,12 @@ TOOLS = (
     ),
     ToolDefinition(
         "switch_mode",
-        "切换账户模式，只接受切到 sim（live→sim 回模拟盘）；sim→live 一律拒绝：实盘切换只能"
-        "由用户在独立 Web（默认 http://127.0.0.1:8397，端口随服务配置）输入口令「确认实盘」"
-        "完成。切换模式不授权任何订单。",
+        "账户模式接口（已移除实盘切换与富途下单，平台仅支持本地 SQLite 模拟交易 sim；任何切至 live 的请求一律拒绝）。",
         "switch-mode",
         (
-            req("mode", "mode", "目标模式（本工具只接受切到 sim；sim→live 一律拒绝）"),
-            req("expected_mode", "mode", "调用方所见当前模式，防过期数据误切换"),
-            opt("confirmation", "str", "切到 sim 无需口令；本工具不接受 sim→live 切换"),
+            req("mode", "mode", "目标模式（仅支持 sim；live 已移除）"),
+            req("expected_mode", "mode", "调用方所见当前模式"),
+            opt("confirmation", "str", "保留字段（已移除实盘口令）"),
             REFRESH,
         ),
     ),

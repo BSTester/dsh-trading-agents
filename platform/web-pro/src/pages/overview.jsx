@@ -175,6 +175,8 @@ export default function OverviewPage() {
   const overview = useV3("overview", { market }, [market]);
   const orders = useV3("oms/orders", { market }, [market]);
   const strategy = useV3("strategy", { market }, [market]);
+  const paperAutoTrades = useV3("paper/auto-trades", { limit: 6 }, []);
+  const paperOrders = useV3("paper/orders", { status: "submitted", limit: 6 }, []);
   // 全局口径（后端不按市场拆分，页面也不按市场重取）：进程指标、通道探测、settings 环境、审计链
   const metrics = useV3("metrics", {});
   const brain = useV3("brain", {});
@@ -217,6 +219,8 @@ export default function OverviewPage() {
     settings.refresh();
     orders.refresh();
     strategy.refresh();
+    paperAutoTrades.refresh();
+    paperOrders.refresh();
     audit.refresh();
     industry.refresh();
   };
@@ -364,8 +368,8 @@ export default function OverviewPage() {
           <Text>研究流水线产出 {count} 条调仓建议（PDAT → PET，as_of {fmt.stamp(run.asOf)}）</Text>
           <Text type="secondary" style={{ fontSize: 11 }}>
             {runFromStrategy
-              ? `/api/v3/strategy?market=${market}（当前市场 ${label} ${market}${runMarket ? ` · 回显 market=${runMarket}` : " · 该轮未记录 market，按后端返回原样展示"}）· 待人工审批，研究侧不下单`
-              : "/api/v3/brain.decision（全局口径，不按市场拆分）· 待人工审批，研究侧不下单"}
+              ? `/api/v3/strategy?market=${market}（当前市场 ${label} ${market}${runMarket ? ` · 回显 market=${runMarket}` : " · 该轮未记录 market，按后端返回原样展示"}）· 开启全机会自动交易时将提交本地模拟盘`
+              : "/api/v3/brain.decision（全局口径，不按市场拆分）· 纳入本地模拟盘风控与自动交易队列"}
           </Text>
         </Space>
       ),
@@ -515,8 +519,9 @@ export default function OverviewPage() {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5);
 
-  /* ── ⑥ 待人工审批：oms/orders 中 stage=manual 的真实订单 ── */
-  const manualOrders = orderRows.filter((order) => order.stage === "manual");
+  /* ── ⑥ 最近自动交易与在途模拟委托（替代旧「待人工审批」卡片） ── */
+  const recentAutoTrades = Array.isArray(paperAutoTrades.value?.items) ? paperAutoTrades.value.items : [];
+  const openPaperOrders = Array.isArray(paperOrders.value?.items) ? paperOrders.value.items : [];
 
   /* ── ⑦ 数据源健康 ── */
   const dsFromSettings = (st && Array.isArray(st.data_sources) && st.data_sources) || [];
@@ -589,6 +594,7 @@ export default function OverviewPage() {
       ) : null}
       {/* 页头：模式 / 数据截至 / 刷新（对应设计稿 .page-tools） */}
       <ProCard
+        id="first-run-overview"
         bordered
         bodyStyle={{ padding: "10px 16px" }}
         loading={overview.loading}
@@ -600,8 +606,8 @@ export default function OverviewPage() {
         extra={
           <Space size={12} wrap>
             <Badge
-              status={mode === "live" ? "error" : "processing"}
-              text={mode === "live" ? "LIVE 实盘" : mode ? "SIM 模拟盘" : "模式未知"}
+              status="processing"
+              text="本地模拟盘 · 10万共享资金"
             />
             <Text type="secondary" style={{ ...MONO, fontSize: 12 }}>
               {fmt.stamp(ov && ov.generated_at)}
@@ -633,9 +639,9 @@ export default function OverviewPage() {
         )}
       </ProCard>
 
-      {/* ① KPI 5 张 */}
+      {/* ① KPI 5 张（响应式 auto-fit 网格，适配 768px 窄屏） */}
       {overview.error ? null : ov ? (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 12 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
           {kpis.map((kpi) => (
             <KpiCard key={kpi.label} {...kpi} />
           ))}
@@ -648,6 +654,39 @@ export default function OverviewPage() {
           />
         </ProCard>
       )}
+
+      {/* ①b 10 万 CNY 跨市场共享资金池与自动交易状态条 */}
+      {ov && ov.paper_account ? (
+        <ProCard
+          id="first-run-account"
+          bordered
+          size="small"
+          title={
+            <Space size={8} wrap>
+              <span>本地 10 万 CNY 跨市场共享资金池</span>
+              <Tag color={ov.paper_account.auto_trade_enabled ? "success" : "default"}>
+                {ov.paper_account.auto_trade_enabled ? "全机会自动交易 · 已开启" : "全机会自动交易 · 已关闭"}
+              </Tag>
+            </Space>
+          }
+          extra={
+            <Typography.Link href="#/execution">进入本地模拟交易与自动执行 →</Typography.Link>
+          }
+        >
+          <Descriptions
+            size="small"
+            column={{ xs: 2, sm: 3, lg: 6 }}
+            items={[
+              { key: "cash", label: "可用共享现金", children: <Text strong style={MONO}>{fmt.money(ov.paper_account.available_cash_base)}</Text> },
+              { key: "mv", label: "跨市场总市值", children: <Text style={MONO}>{fmt.money(ov.paper_account.market_value_base)}</Text> },
+              { key: "sh", label: "A 股持仓 (CNY)", children: <Text style={MONO}>{`${ov.paper_account.market_breakdown?.SH?.positions_count ?? 0} 只 · ${fmt.money(ov.paper_account.market_breakdown?.SH?.market_value_base)}`}</Text> },
+              { key: "hk", label: "港股持仓 (HKD→CNY)", children: <Text style={MONO}>{`${ov.paper_account.market_breakdown?.HK?.positions_count ?? 0} 只 · ${fmt.money(ov.paper_account.market_breakdown?.HK?.market_value_base)}`}</Text> },
+              { key: "us", label: "美股持仓 (USD→CNY)", children: <Text style={MONO}>{`${ov.paper_account.market_breakdown?.US?.positions_count ?? 0} 只 · ${fmt.money(ov.paper_account.market_breakdown?.US?.market_value_base)}`}</Text> },
+              { key: "auto", label: "自动成交 / 总成交", children: <Text style={MONO}>{`${ov.paper_account.counts?.auto_executed ?? 0} / ${ov.paper_account.counts?.total_fills ?? 0} 笔`}</Text> },
+            ]}
+          />
+        </ProCard>
+      ) : null}
 
       {/* ② 三通道状态 3 卡 */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
@@ -860,7 +899,7 @@ export default function OverviewPage() {
           })}
           {od ? (
             <Text type="secondary" style={{ fontSize: 11 }}>
-              台账订单 {orderRows.length} 条（当前市场 {label} {market} · manual {manualOrders.length} 条）· NAV{" "}
+              台账订单 {orderRows.length} 条（当前市场 {label} {market} · 最近自动交易 {recentAutoTrades.length} 条）· NAV{" "}
               {fmt.money(od.nav)}（{od.nav_source || "—"} · 台账口径，不按市场拆分）
             </Text>
           ) : null}
@@ -909,68 +948,85 @@ export default function OverviewPage() {
         )}
       </ProCard>
 
-      {/* ⑥ 待人工审批 */}
+      {/* ⑥ 最近自动交易与在途模拟委托 */}
       <ProCard
-        title="待人工审批"
+        title="最近自动交易与在途模拟委托"
         bordered
-        loading={orders.loading}
+        loading={paperAutoTrades.loading || paperOrders.loading}
         extra={
           <Space size={8} wrap>
-            <ScopeTag market={market} label={label} />
-            <Tag color={manualOrders.length ? "warning" : "default"}>{manualOrders.length} 条待处理</Tag>
+            <ScopeTag market={market} label={label} global />
+            <Tag color={recentAutoTrades.length ? "blue" : "default"}>{`自动记录 ${recentAutoTrades.length} 条`}</Tag>
+            <Tag color={openPaperOrders.length ? "processing" : "default"}>{`在途挂单 ${openPaperOrders.length} 笔`}</Tag>
+            <Typography.Link href="#/execution">查看完整台账 →</Typography.Link>
           </Space>
         }
       >
-        {orders.error ? (
-          <BlockError name="待人工审批（/api/v3/oms/orders）" error={orders.error} />
-        ) : manualOrders.length === 0 ? (
+        {paperAutoTrades.error ? (
+          <BlockError name="最近自动交易（/api/v3/paper/auto-trades）" error={paperAutoTrades.error} />
+        ) : recentAutoTrades.length === 0 && openPaperOrders.length === 0 ? (
           <NoSource
-            what="待人工审批"
-            why={od ? `当前市场 ${label} ${market} 的台账没有 manual 阶段订单` : ordersError || errText(orders.value, "订单台账未返回")}
+            what="最近自动交易与在途模拟委托"
+            why="本地模拟盘尚未产生自动交易记录或在途挂单（可在本地模拟交易页点击「扫描三市场机会」或手工下单）"
           />
         ) : (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12 }}>
-            {manualOrders.map((order) => {
-              const orderNav = Number(order.nav_used != null ? order.nav_used : od && od.nav ? od.nav : 0);
-              const share =
-                orderNav > 0 && Number.isFinite(Number(order.value)) ? (Number(order.value) / orderNav) * 100 : null;
-              return (
-                <Card
-                  key={order.id}
-                  size="small"
-                  title={
-                    <Space size={6} wrap>
-                      <Text strong style={MONO}>
-                        {order.ticker}
-                      </Text>
-                      <Tag color={order.side === "BUY" ? "success" : "error"}>{order.side}</Tag>
-                      <Text style={MONO}>{fmt.dash(order.qty)} 股</Text>
-                      <Text type="secondary" style={MONO}>
-                        金额 {fmt.money(order.value)}
-                      </Text>
-                    </Space>
-                  }
-                  extra={<Tag color="warning">{order.stage}</Tag>}
-                >
-                  <Space direction="vertical" size={2} style={{ width: "100%" }}>
-                    <Text style={{ fontSize: 12 }}>
-                      来源：工作台计划 {fmt.dash(order.plan_id)}（{fmt.dash(order.plan_status)}）· 模式{" "}
-                      {fmt.dash(order.mode)}
-                    </Text>
-                    <Text style={{ fontSize: 12 }}>
-                      风控：{Array.isArray(order.risk && order.risk.reasons) && order.risk.reasons.length > 0
-                        ? order.risk.reasons.join("；")
-                        : "未返回判定依据"}
-                    </Text>
-                    <Text type="secondary" style={{ ...MONO, fontSize: 11 }}>
-                      单笔占比 {numOr(share, 2)}% {order.nav_source ? `（${order.nav_source}）` : ""}· 首次进入{" "}
-                      {fmt.stamp(order.first_seen_at)} · 更新 {fmt.stamp(order.updated_at)}
-                    </Text>
-                  </Space>
-                </Card>
-              );
-            })}
-          </div>
+          <Space direction="vertical" size={12} style={{ width: "100%" }}>
+            {openPaperOrders.length > 0 ? (
+              <Alert
+                type="info"
+                showIcon
+                message={`当前有 ${openPaperOrders.length} 笔在途模拟限价委托：${openPaperOrders.map((o) => `${o.symbol} ${o.side} ${o.qty}股`).join("；")}`}
+              />
+            ) : null}
+            {recentAutoTrades.length > 0 ? (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
+                {recentAutoTrades.map((item) => {
+                  const statusColor =
+                    item.status === "executed"
+                      ? "success"
+                      : item.status === "rejected"
+                        ? "error"
+                        : item.status === "duplicate_skipped"
+                          ? "processing"
+                          : "default";
+                  return (
+                    <Card
+                      key={item.id || `${item.symbol}-${item.created_at}`}
+                      size="small"
+                      title={
+                        <Space size={6} wrap>
+                          <Text strong style={MONO}>
+                            {fmt.dash(item.symbol)}
+                          </Text>
+                          <Tag color={item.action === "BUY" ? "success" : "error"}>{item.action === "BUY" ? "买入" : "卖出"}</Tag>
+                          {Number(item.qty) > 0 ? <Text style={MONO}>{`${item.qty} 股`}</Text> : null}
+                          {Number(item.notional_base) > 0 ? (
+                            <Text type="secondary" style={MONO}>
+                              {fmt.money(item.notional_base)}
+                            </Text>
+                          ) : null}
+                        </Space>
+                      }
+                      extra={<Tag color={statusColor}>{fmt.dash(item.status)}</Tag>}
+                    >
+                      <Space direction="vertical" size={2} style={{ width: "100%" }}>
+                        <Text style={{ fontSize: 12 }}>
+                          来源：{fmt.dash(item.source_kind)} · 市场 {fmt.dash(item.market)}
+                          {item.order_id ? ` · 订单 ${item.order_id}` : ""}
+                        </Text>
+                        <Text style={{ fontSize: 12 }}>
+                          说明：{item.reason ? String(item.reason) : "未返回判定依据"}
+                        </Text>
+                        <Text type="secondary" style={{ ...MONO, fontSize: 11 }}>
+                          时间 {fmt.stamp(item.created_at)}
+                        </Text>
+                      </Space>
+                    </Card>
+                  );
+                })}
+              </div>
+            ) : null}
+          </Space>
         )}
       </ProCard>
 

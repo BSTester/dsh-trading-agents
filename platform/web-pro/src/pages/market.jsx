@@ -88,87 +88,34 @@ function errText(payload, fallback = "接口未返回原因") {
   return envelopeError(payload, fallback);
 }
 
-/* ── 本页新增端点的只读取数（GET /api/v3/*）─────────────────────────────────
- * 为什么不直接用共享层 useV3：本页需要两件它没有的能力——
- *   (1) **可跳过**的取数（板块只对 A 股请求，其它市场一个请求都不发）；
- *   (2) 区分「端点未上线 / 返回非 JSON」与「接口正常但没数据」——共享层把非 JSON 响应折成
- *       value=null，页面就没法如实写出原因（本服务未注册的 /api/v3/* 会落到 SPA 兜底返回 HTML）。
- * 鉴权与查询串拼法沿用共享层同一约定（localStorage.trading_token → Authorization: Bearer）。
- * 只读：本 hook 只发 GET，绝不在加载或轮询里发写请求。 */
-function useReadV3(path, params = {}, enabled = true) {
-  const [state, setState] = React.useState({ loading: Boolean(enabled), value: null, error: null });
-  const seqRef = React.useRef(0);
-  const key = JSON.stringify(params ?? {});
-  const read = React.useCallback(
-    async (refresh = false) => {
-      seqRef.current += 1;
-      const seq = seqRef.current;
-      if (!enabled) {
-        setState({ loading: false, value: null, error: null });
-        return;
-      }
-      setState((prev) => ({ ...prev, loading: true, error: null }));
-      const query = new URLSearchParams();
-      for (const [name, value] of Object.entries(params ?? {})) {
-        if (value === undefined || value === null || value === "") continue;
-        query.set(name, String(value));
-      }
-      if (refresh) query.set("_", String(Date.now()));
-      const suffix = query.toString();
-      // 一律同源相对路径：控制台只与本服务通信，不接受任何外部基地址覆盖
-      const url = `/api/v3/${path}${suffix ? `?${suffix}` : ""}`;
-      const headers = {};
-      try {
-        const token = window.localStorage.getItem("trading_token");
-        if (token) headers.Authorization = `Bearer ${token}`;
-      } catch {
-        /* localStorage 不可用时按未鉴权处理 */
-      }
-      let response = null;
-      try {
-        response = await window.fetch(url, { headers });
-      } catch (error) {
-        if (seqRef.current === seq) {
-          setState({ loading: false, value: null, error: `网络不可达（${url}）：${String(error?.message || error)}` });
-        }
-        return;
-      }
-      const contentType = String(response.headers.get("content-type") || "");
-      let body = null;
-      try {
-        body = await response.json();
-      } catch {
-        body = null;
-      }
-      if (seqRef.current !== seq) return;
-      if (response.status === 401) {
-        setState({ loading: false, value: null, error: "需要访问令牌：右上角「令牌」填入服务配置的 token" });
-        return;
-      }
-      if (body === null || typeof body !== "object") {
-        setState({
-          loading: false,
-          value: null,
-          error: `HTTP ${response.status} 返回的不是 JSON（content-type=${contentType || "未标注"}）：该端点可能尚未上线`,
-        });
-        return;
-      }
-      if (!response.ok) {
-        setState({ loading: false, value: body, error: body?.error?.message ? String(body.error.message) : `HTTP ${response.status}` });
-        return;
-      }
-      setState({ loading: false, value: body, error: null });
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [path, key, enabled],
-  );
-  React.useEffect(() => {
-    read(false);
-    return () => {
-      seqRef.current += 1;
-    };
-  }, [read]);
-  return { ...state, refresh: () => read(true) };
+/** 根据 /api/v3/orderbook 真实返回错误分流盘口降级说明（避免硬编码 errcode=-9 或错标市场）。 */
+function orderbookDegradeNote(orderbookValue, market, barsSource) {
+  const errObj = orderbookValue?.error || {};
+  const code = String(errObj.code || "").toLowerCase();
+  const detail = [errObj.message, errObj.detail].filter(Boolean).join(" ").trim();
+  const lower = `${code} ${detail}`.toLowerCase();
+  const mName = marketName(market);
+  const priceFallback = `上方最新价为真实最近收盘（${barsSource || "/api/v3/market"}），不是实时盘口价。`;
+
+  if (lower.includes("errcode=-9") || lower.includes("permission") || lower.includes("权限") || lower.includes("quote right")) {
+    return `${mName}实时行情权限未开通（上游返回：${detail || code || "权限不足"}）：五档快照与委比 / 内外盘均无数据源。${priceFallback}${mName}实时快照需在富途侧开通对应市场行情权限。`;
+  }
+  if (
+    lower.includes("token") ||
+    lower.includes("auth") ||
+    lower.includes("credential") ||
+    lower.includes("未配置") ||
+    lower.includes("未授权") ||
+    lower.includes("unauth") ||
+    lower.includes("bearer") ||
+    lower.includes("openapi")
+  ) {
+    return `富途只读行情凭据未配置或未授权（上游返回：${detail || code || "未配置"}）：${mName}五档盘口与委比 / 内外盘不可用。${priceFallback}如需实时盘口，可在「系统设置」配置富途只读行情凭据（本地模拟交易不依赖富途下单）。`;
+  }
+  if (lower.includes("rate") || lower.includes("limit") || lower.includes("freq") || lower.includes("限频")) {
+    return `${mName}盘口接口触发上游限频（${detail || code}）：五档快照暂不可用。${priceFallback}`;
+  }
+  return `${mName}五档盘口暂不可用（上游原始错误：${detail || code || "未返回详情"}）。${priceFallback}`;
 }
 
 /** 休市原因：周末 / 节假日 / 非交易时段（字段优先，不臆造）。 */
@@ -279,10 +226,10 @@ export default function MarketPage() {
   const brain = useV3("brain", {});
   // 自选 / 因子请求参数随市场切换（market 始终显式传给后端，避免「看起来在筛选其实没筛」）
   const watchlist = useV3("market/watchlist", { n: 6, market });
-  // 板块只对 A 股请求：其它市场**不发请求**，直接显示无数据源与原因
-  const plates = useReadV3("plates", { market: "SH", plate_class: "ALL" }, market === "SH");
+  // 板块只对 A 股请求：其它市场**不发请求**，通过统一 useV3 的 enabled 开关跳过并具备 AbortController 取消能力
+  const plates = useV3("plates", { market: "SH", plate_class: "ALL" }, [], { enabled: market === "SH" });
   // 交易时段（只读 GET；每 60 秒刷新一次，绝不发写请求）
-  const calendar = useReadV3("markets/calendar", { markets: "SH,HK,US" });
+  const calendar = useV3("markets/calendar", { markets: "SH,HK,US" });
 
   const ov = overview.value && overview.value.ok ? overview.value : null;
   const mt = metrics.value && metrics.value.ok ? metrics.value : null;
@@ -737,7 +684,7 @@ export default function MarketPage() {
   const mode = String((ov && ov.mode) || "").toUpperCase();
 
   return (
-    <Space direction="vertical" size={12} style={{ width: "100%" }}>
+    <Space id="first-run-market" direction="vertical" size={12} style={{ width: "100%" }}>
       {/* sec-0 工具条（三市场切换 + 交易时段徽章 + 数据源标注）
           有意不加 loading：工具条承载市场切换与交易时段徽章（来自轻量端点），
           不能被较慢的 overview 请求盖成骨架屏；权益 / MCP 等读数在到达前按「—／无数据源」如实显示。 */}
@@ -754,7 +701,7 @@ export default function MarketPage() {
         }
         extra={
           <Space size={10} wrap>
-            <Badge status={mode === "live" ? "error" : "processing"} text={mode === "live" ? "LIVE 实盘" : mode ? "SIM 模拟盘" : "模式未知"} />
+            <Badge status="processing" text="本地模拟盘" />
             <Text style={{ ...MONO, fontSize: 12 }}>权益 {fmt.money(equity.current)}</Text>
             <Text style={{ ...MONO, fontSize: 12, color: dailyPct === null ? C.faint : upDownColor(dailyPct) }}>
               日内 {dailyPct === null ? "无数据源（台账 <2 个点位）" : fmt.signed(dailyPct, 2, "%")}
@@ -938,8 +885,7 @@ export default function MarketPage() {
               message={noSourceText("五档盘口（委买 / 委卖 / 委比 / 内外盘）", errText(orderbook.value))}
               description={
                 <Text type="secondary" style={{ fontSize: 11 }}>
-                  {`${marketName(market)}实时行情权限未开通（富途原样返回 errcode=-9 realtime quote permission required）：五档快照与委比 / 内外盘均无数据源。`}
-                  上方最新价为真实最近收盘（{barsSource || "/api/v3/market"}），不是盘口价；A 股实时快照需在富途侧开通行情权限。
+                  {orderbookDegradeNote(orderbook.value, market, barsSource)}
                 </Text>
               }
             />

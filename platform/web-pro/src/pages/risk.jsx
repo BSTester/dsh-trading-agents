@@ -19,7 +19,7 @@
 // 本页**没有任何写动作**：全部是 GET /api/v3/*（useV3 读），不提供规则编辑入口。
 import React from "react";
 import {
-  Alert, Col, Descriptions, Empty, Row, Space, Statistic, Table, Tag, Timeline, Typography,
+  Alert, Col, Descriptions, Empty, Row, Segmented, Space, Statistic, Table, Tag, Timeline, Typography,
 } from "antd";
 import { ProCard } from "@ant-design/pro-components";
 import { useV3, fmt, noSourceText } from "../services/api.js";
@@ -1166,7 +1166,7 @@ function BlocksCard({ orders, gateView }) {
           <Table size="small" rowKey="key" pagination={false} columns={columns} dataSource={data} scroll={{ x: 900 }} />
           <Text type="secondary" style={{ fontSize: 12 }}>
             {`口径：stage 为 manual / blocked / blocked_industry / rejected 的订单（当前台账 ${rows.length} 单）。
-            manual＝单笔占比超上限退回人工确认；blocked_industry＝单一行业暴露超上限被下单前闸门强制阻断；
+            manual＝历史 OMS 单笔超限标记（本地模拟盘当前由仓位与总敞口风控护栏自动校验）；blocked_industry＝单一行业暴露超上限被下单前闸门强制阻断；
             blocked＝回撤触及红线强制阻断；rejected＝券商/通道拒绝。触发规则列优先取后端 risk.rule 原文。
             资金不足（FR-EXEC-003 资金检查：订单金额 > 真实可用购买力）同样落 blocked，原因写在 risk.reasons 原文里。`}
           </Text>
@@ -1182,7 +1182,7 @@ function NoSourceCard() {
   const items = [
     { what: "因子归因（逐因子的收益拆解）", why: "缺 PIT 建仓因子敞口：券商持仓不返回建仓时点因子值，台账也没有逐笔因子快照（因子矩阵/覆盖率见策略页，逐标的与行业归因见上方「风控机制读数」）" },
     { what: "逐标的 ATR 与单笔风险折算", why: "工具面未提供逐标的 ATR 与止损价，风险预算无法按止损距离折算" },
-    { what: "融资负债 / 净资产（真实杠杆倍数）", why: "上游不提供融资负债字段（模拟盘只有 max_power_long、实盘只有 power/available_funds/cash）——本页只给「持仓市值 / 总资产」的真实净敞口比，不估算倍数" },
+    { what: "融资负债 / 净资产（真实杠杆倍数）", why: "本地 SQLite 模拟盘当前为现金多头账户、不含融资负债字段——本页只给「持仓市值 / 总资产」的真实净敞口比，不估算倍数" },
     { what: "盘口深度与冲击成本模型", why: "工具面无盘口深度序列；流动性只给「订单金额 / 近 20 日 ADV」的真实参与率（见上方风控机制读数），不含价差/深度冲击模型" },
     { what: "逐日 VaR 序列", why: "risk/analytics 只返回区间 VaR/CVaR 点值，未返回逐日序列（故指标卡不绘制迷你走势线）" },
   ];
@@ -1203,8 +1203,11 @@ function NoSourceCard() {
 /* ── 页面 ───────────────────────────────────────────────────────────────── */
 export default function 风险监控Page() {
   const { market } = useMarket();
-  // 组合口径随市场：组合风险量 / 行业暴露 / 持仓来源都显式带 market（后端缺省值各不相同，绝不靠默认）
-  const analytics = useV3("risk/analytics", { limit: 250, market });
+  // 组合视角：支持「全三市场共享 10 万组合（ALL）」与「仅当前市场（SH/HK/US）」两种口径切换；
+  // 单市场持仓 <2 只时，后端自动以对应市场观察池补齐风险截面并标注 universe_source。
+  const [portfolioScope, setPortfolioScope] = React.useState("ALL");
+  const riskMarket = portfolioScope === "ALL" ? "ALL" : market;
+  const analytics = useV3("risk/analytics", { limit: 250, market: riskMarket }, [riskMarket]);
   const risk = useV3("risk", {});
   const ordersEnv = useV3("oms/orders", { market });
   const execution = useV3("execution", { market });
@@ -1239,6 +1242,30 @@ export default function 风险监控Page() {
 
   return (
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
+      <ProCard bordered size="small" bodyStyle={{ padding: "10px 16px" }}>
+        <Space style={{ width: "100%", justifyContent: "space-between" }} wrap>
+          <Space size={10} wrap>
+            <Text strong>组合风险视角</Text>
+            <Segmented
+              size="small"
+              value={portfolioScope}
+              onChange={(val) => setPortfolioScope(String(val))}
+              options={[
+                { value: "ALL", label: "全三市场共享 10 万组合（推荐）" },
+                { value: "MARKET", label: `仅当前市场（${marketLabel(market)} ${market}）` },
+              ]}
+            />
+            {OK(analytics.value) && analytics.value.portfolioSource ? (
+              <Tag color={portfolioScope === "ALL" ? "blue" : "default"}>
+                {String(analytics.value.portfolioSource)}
+              </Tag>
+            ) : null}
+          </Space>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {universeSource ? `样本池来源：${String(universeSource)}` : `接口：/api/v3/risk/analytics?market=${riskMarket}`}
+          </Text>
+        </Space>
+      </ProCard>
       {gateView.available && gateView.failOpen ? (
         <Alert
           type="warning"

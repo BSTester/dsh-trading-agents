@@ -600,9 +600,11 @@ class ConstraintBoundaryTests(unittest.TestCase):
                 self.assertNotEqual(
                     self.proxy.catalog[name].readonly, True,
                     f"{name} 是写类工具，卡片不得标只读")
-        # 桥接面里绝无交易路径（与 direct 模式同一条断言）
+        # 桥接面里绝无券商交易写路径（本地模拟盘只读审计日志 /api/v3/paper/auto-trades 除外）
         for path in self.proxy.bridge.paths:
             lowered = path.lower()
+            if lowered == "/api/v3/paper/auto-trades":
+                continue
             self.assertFalse(any(token in lowered
                                  for token in ("trade", "switch-mode", "plan-execute",
                                                "confirm-decide", "sim_trade")), path)

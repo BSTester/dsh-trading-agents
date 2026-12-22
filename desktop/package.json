@@ -1,14 +1,16 @@
 {
   "name": "dsh-quant-desktop",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "量化投研与交易桌面工作台（Electron + 本地 FastAPI 工作台）",
   "author": "Quant Brain Workbench",
   "main": "main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "dist:mac": "electron-builder --mac",
-    "dist:win": "electron-builder --win",
+    "prepare:mac-runtime": "python3 scripts/prepare_mac_runtime.py",
+    "dist:mac": "npm run prepare:mac-runtime && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac",
+    "prepare:win-runtime": "python3 scripts/prepare_win_runtime.py",
+    "dist:win": "npm run prepare:win-runtime && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --win --x64",
     "dist:dir": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --dir"
   },
   "dependencies": {},
@@ -37,22 +39,87 @@
           "pi-brain/**",
           "requirements.txt",
           "!**/__pycache__/**",
-          "!**/*.pyc"
+          "!**/*.pyc",
+          "!**/.env",
+          "!**/.env.*",
+          "!**/auth.json",
+          "!**/*.key"
+        ]
+      },
+      {
+        "from": "../plugins",
+        "to": "plugins",
+        "filter": [
+          "**/*",
+          "!**/node_modules/**",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/.env",
+          "!**/.env.*",
+          "!**/auth.json",
+          "!**/*.key"
+        ]
+      },
+      {
+        "from": "../skills",
+        "to": "skills",
+        "filter": [
+          "**/*",
+          "!**/.env",
+          "!**/.env.*",
+          "!**/auth.json",
+          "!**/*.key"
         ]
       }
     ],
     "mac": {
       "category": "public.app-category.finance",
       "identity": null,
+      "extraResources": [
+        {
+          "from": "mac-runtime",
+          "to": "runtime",
+          "filter": [
+            "**/*",
+            "!**/.env",
+            "!**/.env.*",
+            "!**/auth.json",
+            "!**/*.key"
+          ]
+        }
+      ],
       "target": [
         "dmg",
         "zip"
       ]
     },
     "win": {
+      "extraResources": [
+        {
+          "from": "win-runtime",
+          "to": "runtime",
+          "filter": [
+            "**/*",
+            "!**/.env",
+            "!**/.env.*",
+            "!**/auth.json",
+            "!**/*.key"
+          ]
+        }
+      ],
       "target": [
-        "nsis",
-        "portable"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     }
   }
