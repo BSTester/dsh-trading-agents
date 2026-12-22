@@ -1,6 +1,6 @@
 {
   "name": "dsh-quant-desktop",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "量化投研与交易桌面工作台（Electron + 本地 FastAPI 工作台）",
   "author": "Quant Brain Workbench",
   "main": "main.js",
@@ -8,7 +8,8 @@
   "scripts": {
     "start": "electron .",
     "dist:mac": "electron-builder --mac",
-    "dist:win": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --win --x64",
+    "prepare:win-runtime": "python3 scripts/prepare_win_runtime.py",
+    "dist:win": "npm run prepare:win-runtime && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --win --x64",
     "dist:dir": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --dir"
   },
   "dependencies": {},
@@ -41,7 +42,6 @@
           "!**/.env",
           "!**/.env.*",
           "!**/auth.json",
-          "!**/*.pem",
           "!**/*.key"
         ]
       },
@@ -56,7 +56,28 @@
           "!**/.env",
           "!**/.env.*",
           "!**/auth.json",
-          "!**/*.pem",
+          "!**/*.key"
+        ]
+      },
+      {
+        "from": "../skills",
+        "to": "skills",
+        "filter": [
+          "**/*",
+          "!**/.env",
+          "!**/.env.*",
+          "!**/auth.json",
+          "!**/*.key"
+        ]
+      },
+      {
+        "from": "win-runtime",
+        "to": "runtime",
+        "filter": [
+          "**/*",
+          "!**/.env",
+          "!**/.env.*",
+          "!**/auth.json",
           "!**/*.key"
         ]
       }
@@ -73,11 +94,15 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         },
         {
           "target": "portable",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ]
     }
