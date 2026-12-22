@@ -112,7 +112,7 @@ def install_pi(runtime: Path) -> None:
         shutil.rmtree(pi_dir)
     pi_dir.mkdir(parents=True)
     (pi_dir / "package.json").write_text(
-        '{\n  "name": "dsh-bundled-pi",\n  "private": true,\n  "version": "1.0.1"\n}\n',
+        '{\n  "name": "dsh-bundled-pi",\n  "private": true,\n  "version": "1.0.2"\n}\n',
         encoding="utf-8",
     )
     env = os.environ.copy()

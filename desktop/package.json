@@ -1,6 +1,6 @@
 {
   "name": "dsh-quant-desktop",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "量化投研与交易桌面工作台（Electron + 本地 FastAPI 工作台）",
   "author": "Quant Brain Workbench",
   "main": "main.js",
