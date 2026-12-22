@@ -684,7 +684,7 @@ export default function MarketPage() {
   const mode = String((ov && ov.mode) || "").toUpperCase();
 
   return (
-    <Space direction="vertical" size={12} style={{ width: "100%" }}>
+    <Space id="first-run-market" direction="vertical" size={12} style={{ width: "100%" }}>
       {/* sec-0 工具条（三市场切换 + 交易时段徽章 + 数据源标注）
           有意不加 loading：工具条承载市场切换与交易时段徽章（来自轻量端点），
           不能被较慢的 overview 请求盖成骨架屏；权益 / MCP 等读数在到达前按「—／无数据源」如实显示。 */}

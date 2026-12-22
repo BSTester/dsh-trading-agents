@@ -594,6 +594,7 @@ export default function OverviewPage() {
       ) : null}
       {/* 页头：模式 / 数据截至 / 刷新（对应设计稿 .page-tools） */}
       <ProCard
+        id="first-run-overview"
         bordered
         bodyStyle={{ padding: "10px 16px" }}
         loading={overview.loading}
@@ -657,6 +658,7 @@ export default function OverviewPage() {
       {/* ①b 10 万 CNY 跨市场共享资金池与自动交易状态条 */}
       {ov && ov.paper_account ? (
         <ProCard
+          id="first-run-account"
           bordered
           size="small"
           title={

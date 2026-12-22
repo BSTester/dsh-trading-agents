@@ -205,6 +205,67 @@ body {
   }
 }
 
+/* 首次使用引导：右下角浮层，不遮罩页面，主界面仍可点击 */
+[id^="first-run-"] {
+  scroll-margin-top: 80px;
+}
+
+.first-run-guide {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 1100;
+  width: min(420px, calc(100vw - 24px));
+  max-height: min(72vh, 640px);
+  overflow: auto;
+  padding: 14px 16px 12px;
+  border: 1px solid #2b3a4d;
+  border-radius: 12px;
+  background: #151b24;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+  pointer-events: auto;
+}
+
+.first-run-guide-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.first-run-guide-page {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #10151d;
+  border: 1px solid #232b37;
+}
+
+.first-run-guide-list {
+  margin: 0 0 8px;
+  padding-left: 18px;
+  color: #e6edf3;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.first-run-guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+@media (max-width: 768px) {
+  .first-run-guide {
+    right: 8px;
+    left: 8px;
+    bottom: 8px;
+    width: auto;
+    max-height: 58vh;
+  }
+}
+
 /* 触控等粗指针设备增大交互热区（WCAG 2.5.8） */
 @media (pointer: coarse) {
   .ant-btn-sm {

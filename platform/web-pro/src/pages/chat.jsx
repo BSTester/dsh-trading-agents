@@ -294,7 +294,7 @@ export default function ChatPage() {
   };
 
   return (
-    <div className="agent-chat-page">
+    <div id="first-run-chat" className="agent-chat-page">
       <div className="agent-chat-top">
         <Space size={8} wrap style={{ width: "100%", justifyContent: "space-between" }}>
           <Space size={8} wrap>

@@ -448,7 +448,7 @@ export default function ExecutionPage() {
   ];
 
   return (
-    <Space direction="vertical" size={12} style={{ width: "100%" }}>
+    <Space id="first-run-paper" direction="vertical" size={12} style={{ width: "100%" }}>
       {/* 页头：本地模拟盘状态 + 全机会自动交易开关 + 一键扫描 + 重置 */}
       <ProCard
         bordered

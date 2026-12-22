@@ -911,6 +911,7 @@ export default function SettingsPage() {
 
       {/* 3b. Pi 登录授权 */}
       <ProCard
+        id="first-run-pi"
         title="Pi 登录授权"
         bordered
         extra={<Text type="secondary" style={{ fontSize: 12 }}>登录成功后 Agent 对话即可使用已授权渠道</Text>}
