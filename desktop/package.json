@@ -8,7 +8,7 @@
   "scripts": {
     "start": "electron .",
     "dist:mac": "electron-builder --mac",
-    "dist:win": "electron-builder --win",
+    "dist:win": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --win --x64",
     "dist:dir": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --dir"
   },
   "dependencies": {},
@@ -37,7 +37,27 @@
           "pi-brain/**",
           "requirements.txt",
           "!**/__pycache__/**",
-          "!**/*.pyc"
+          "!**/*.pyc",
+          "!**/.env",
+          "!**/.env.*",
+          "!**/auth.json",
+          "!**/*.pem",
+          "!**/*.key"
+        ]
+      },
+      {
+        "from": "../plugins",
+        "to": "plugins",
+        "filter": [
+          "**/*",
+          "!**/node_modules/**",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/.env",
+          "!**/.env.*",
+          "!**/auth.json",
+          "!**/*.pem",
+          "!**/*.key"
         ]
       }
     ],
@@ -51,8 +71,14 @@
     },
     "win": {
       "target": [
-        "nsis",
-        "portable"
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
       ]
     }
   }

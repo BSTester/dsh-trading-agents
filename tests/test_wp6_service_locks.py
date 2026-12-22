@@ -23,18 +23,29 @@ class Wp6ServiceLocks(unittest.TestCase):
         """缺配置文件时 env 同样生效（冒烟测试的关键路径）。"""
         with tempfile.TemporaryDirectory() as home:
             previous = os.environ.get("TRADING_SERVICE_PORT")
+            previous_wb = os.environ.get("QUANT_WORKBENCH_PORT")
             try:
+                os.environ.pop("QUANT_WORKBENCH_PORT", None)
                 os.environ["TRADING_SERVICE_PORT"] = "0"
                 self.assertEqual(load_config(home)["port"], 0)
                 os.environ["TRADING_SERVICE_PORT"] = "99999"
                 self.assertEqual(load_config(home)["port"], 8397)
                 os.environ["TRADING_SERVICE_PORT"] = ""
                 self.assertEqual(load_config(home)["port"], 8397)
+                os.environ.pop("TRADING_SERVICE_PORT", None)
+                os.environ["QUANT_WORKBENCH_PORT"] = "18401"
+                self.assertEqual(load_config(home)["port"], 18401)
+                os.environ["TRADING_SERVICE_PORT"] = "18402"
+                self.assertEqual(load_config(home)["port"], 18402)
             finally:
                 if previous is None:
                     os.environ.pop("TRADING_SERVICE_PORT", None)
                 else:
                     os.environ["TRADING_SERVICE_PORT"] = previous
+                if previous_wb is None:
+                    os.environ.pop("QUANT_WORKBENCH_PORT", None)
+                else:
+                    os.environ["QUANT_WORKBENCH_PORT"] = previous_wb
 
     def test_file_overrides_and_bad_json(self):
         with tempfile.TemporaryDirectory() as home:

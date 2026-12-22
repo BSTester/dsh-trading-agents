@@ -118,14 +118,15 @@ def build_server(app, config, port=None):
 
 
 def interpreter_warning(home=None):
-    """Q-8：``$DSH_HOME/trading-venv/bin/python`` 存在且与 ``sys.executable`` 不同 → 告警行。
+    """Q-8：``$DSH_HOME/trading-venv`` 解释器存在且与 ``sys.executable`` 不同 → 告警行。
 
+    Unix 看 ``bin/python``，Windows 看 ``Scripts/python.exe``。
     返回告警 dict（``main()`` 打到 stderr）或 ``None``。刻意不硬失败：测试/嵌入式调用会
     用系统 Python，但子进程仍按 ``sys.executable`` 行走注入替身（compute.PYTHON）。
     """
-    venv_python = Path(home if home is not None
-                       else os.environ.get("DSH_HOME") or Path.home() / ".dsh") \
-        / "trading-venv" / "bin" / "python"
+    venv_root = Path(home if home is not None
+                     else os.environ.get("DSH_HOME") or Path.home() / ".dsh") / "trading-venv"
+    venv_python = (venv_root / "Scripts" / "python.exe") if os.name == "nt" else (venv_root / "bin" / "python")
     try:
         if not venv_python.exists():
             return None

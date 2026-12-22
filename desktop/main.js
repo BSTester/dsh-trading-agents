@@ -31,12 +31,28 @@ function probeHealthz(timeoutMs = 1500) {
   });
 }
 
+function resolveRepoRoot() {
+  if (app.isPackaged) {
+    return process.resourcesPath;
+  }
+  return path.resolve(__dirname, "..");
+}
+
 function resolvePlatformDir() {
   if (app.isPackaged) {
     const packaged = path.join(process.resourcesPath, "platform");
     if (fs.existsSync(packaged)) return packaged;
   }
-  return path.resolve(__dirname, "..", "platform");
+  return path.join(resolveRepoRoot(), "platform");
+}
+
+function pluginPythonPaths() {
+  const root = resolveRepoRoot();
+  return [
+    path.join(root, "plugins", "datasource", "python"),
+    path.join(root, "plugins", "core", "python"),
+    path.join(root, "plugins", "workbench", "python"),
+  ].filter((dir) => fs.existsSync(dir));
 }
 
 function resolvePythonBin() {
@@ -113,8 +129,13 @@ function buildSetupHtml(diag) {
     </tbody>
   </table>
   <p>推荐初始化命令（终端执行）：</p>
-  <pre class="cmd">python3 -m venv ~/.dsh/trading-venv
-~/.dsh/trading-venv/bin/pip install -r ${esc(path.join(diag.platformDir, "requirements.txt"))}
+  <pre class="cmd">${
+    process.platform === "win32"
+      ? `python -m venv %USERPROFILE%\\.dsh\\trading-venv
+%USERPROFILE%\\.dsh\\trading-venv\\Scripts\\pip install -r ${esc(path.join(diag.platformDir, "requirements.txt"))}`
+      : `python3 -m venv ~/.dsh/trading-venv
+~/.dsh/trading-venv/bin/pip install -r ${esc(path.join(diag.platformDir, "requirements.txt"))}`
+  }
 npm install -g @earendil-works/pi-coding-agent
 pi auth login openai   # 或 google-ai-ultra / anthropic / deepseek</pre>
   ${logs}
@@ -150,11 +171,16 @@ async function ensureBackendRunning() {
   lastStderr = [];
   const platformDir = resolvePlatformDir();
   const pythonBin = resolvePythonBin();
+  const pythonPath = pluginPythonPaths();
   const env = {
     ...process.env,
     QUANT_WORKBENCH_HOST: HOST,
     QUANT_WORKBENCH_PORT: String(PORT),
+    TRADING_SERVICE_PORT: String(PORT),
   };
+  if (pythonPath.length) {
+    env.PYTHONPATH = [...pythonPath, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter);
+  }
 
   try {
     backendProc = spawn(pythonBin, ["-m", "server.run"], {
@@ -195,7 +221,11 @@ async function ensureBackendRunning() {
 function stopBackendIfOwned() {
   if (spawnedByUs && backendProc && !backendProc.killed) {
     try {
-      backendProc.kill("SIGTERM");
+      if (process.platform === "win32") {
+        backendProc.kill();
+      } else {
+        backendProc.kill("SIGTERM");
+      }
     } catch {
       /* ignore */
     }
