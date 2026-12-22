@@ -60,8 +60,8 @@ function resolveRuntimeDir() {
     const packaged = path.join(process.resourcesPath, "runtime");
     if (fs.existsSync(packaged)) return packaged;
   }
-  if (process.platform !== "win32") return null;
-  const local = path.join(__dirname, "win-runtime");
+  const localName = process.platform === "win32" ? "win-runtime" : "mac-runtime";
+  const local = path.join(__dirname, localName);
   return fs.existsSync(local) ? local : null;
 }
 
@@ -83,6 +83,7 @@ function resolveBundledPython() {
   if (!runtime) return null;
   const candidates = [
     path.join(runtime, "python", "python.exe"),
+    path.join(runtime, "python", "bin", "python3"),
     path.join(runtime, "python", "bin", "python"),
   ];
   return candidates.find((file) => fs.existsSync(file)) || null;
@@ -119,8 +120,10 @@ function runtimePathEntries() {
   if (!runtime) return [];
   return [
     path.join(runtime, "python"),
+    path.join(runtime, "python", "bin"),
     path.join(runtime, "python", "Scripts"),
     path.join(runtime, "node"),
+    path.join(runtime, "node", "bin"),
     path.join(runtime, "pi"),
   ].filter((dir) => fs.existsSync(dir));
 }

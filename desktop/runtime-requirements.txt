@@ -1,4 +1,4 @@
-# Windows 桌面包内嵌 Python 依赖。版本对齐本机 trading-venv 已装集合，
+# 桌面包内嵌 Python 依赖。版本对齐本机 trading-venv 已装集合，
 # 保证工作台启动与 A 股/港美股数据通道可用。不含任何密钥。
 PyJWT==2.15.1
 akshare==1.20.82
