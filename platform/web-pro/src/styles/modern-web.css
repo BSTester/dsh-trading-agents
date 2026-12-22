@@ -1,0 +1,160 @@
+/* Modern Web Guidance 前端基础层：原生暗色主题、滚动条、无障碍焦点/跳过链接、
+ * 渲染遏制（content-visibility）与 View Transitions 降动效兼容。 */
+
+:root {
+  color-scheme: dark;
+  accent-color: #4c8dff;
+  --mwg-focus: #4c8dff;
+  --mwg-surface: #0b0e13;
+  --mwg-panel: #12161d;
+  --mwg-scrollbar-thumb: #536073;
+  --mwg-scrollbar-track: #12161d;
+  scrollbar-color: var(--mwg-scrollbar-thumb) var(--mwg-scrollbar-track);
+}
+
+html,
+body {
+  background-color: var(--mwg-surface);
+  color: #e6edf3;
+}
+
+::selection {
+  background: color-mix(in oklab, #4c8dff 38%, transparent);
+  color: #ffffff;
+}
+
+/* 标准滚动条在不支持 scrollbar-color 的旧版 WebKit 引擎中的渐进回退 */
+@supports not (scrollbar-color: auto) {
+  :root,
+  .mwg-scroll-pane {
+    scrollbar-width: auto;
+  }
+
+  :root::-webkit-scrollbar,
+  .mwg-scroll-pane::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+
+  :root::-webkit-scrollbar-thumb,
+  .mwg-scroll-pane::-webkit-scrollbar-thumb {
+    background: var(--mwg-scrollbar-thumb);
+    border-radius: 6px;
+  }
+
+  :root::-webkit-scrollbar-track,
+  .mwg-scroll-pane::-webkit-scrollbar-track {
+    background: var(--mwg-scrollbar-track);
+  }
+}
+
+.mwg-scroll-pane {
+  scrollbar-color: var(--mwg-scrollbar-thumb) var(--mwg-scrollbar-track);
+}
+
+/* 屏幕阅读器隐藏工具类；获得焦点或激活时自动可见（供 Skip Link 使用） */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.skip-link:focus-visible {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 1200;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: #4c8dff;
+  color: #0b0e13;
+  font-weight: 600;
+  font-size: 13px;
+  text-decoration: none;
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+/* 键盘焦点清晰可见（仅 :focus-visible，不干扰鼠标点击） */
+:where(a:any-link, button, [role="button"], input, textarea, select, [tabindex="-1"]):focus-visible {
+  outline: 2px solid var(--mwg-focus);
+  outline-offset: 2px;
+}
+
+/* 主内容区支持 View Transitions 过渡且保持语义边界 */
+.mwg-main-content {
+  view-transition-name: workbench-main;
+  outline: none;
+}
+
+/* 首屏以下重型卡片采用 content-visibility: auto 延迟排版与绘制，配套估算高度避免滚动跳动 */
+.mwg-deferred-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 360px;
+}
+
+@supports not (content-visibility: auto) {
+  .mwg-deferred-section {
+    contain: layout style paint;
+  }
+}
+
+/* 复杂数据面板局部 containment，降低交互时整页回流（INP） */
+.mwg-isolated-panel {
+  contain: layout style paint;
+}
+
+/* 研报正文在暗色工作台下显式强化标题与正文对比度（≥ 4.5:1 WCAG AA） */
+.report-doc h1,
+.report-doc h2,
+.report-doc h3,
+.report-doc p,
+.report-doc li,
+.report-doc td {
+  color: var(--r-text, #e6edf3);
+}
+
+/* 触控等粗指针设备增大交互热区（WCAG 2.5.8） */
+@media (pointer: coarse) {
+  .ant-btn-sm {
+    min-block-size: 32px;
+    padding-inline: 10px;
+  }
+}
+
+/* 尊重用户减少动效偏好（含 View Transitions 伪元素） */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* Windows 高对比度 / Forced Colors 模式回退 */
+@media (forced-colors: active) {
+  :where(a:any-link, button, [role="button"]):focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .report-doc,
+  .mwg-isolated-panel {
+    border-color: CanvasText;
+  }
+}

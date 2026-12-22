@@ -3,6 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0b0e13" />
     <title>量化决策平台 V3 · 工作台</title>
     <!-- 研报正文主题：与 server/v3_report.py 的 REPORT_CSS 同源（同一组设计 token），
          保证「页面看到的」与「导出 PDF 的」排版一致；tests/test_v3_report.py 断言两边 token 相同。 -->
@@ -13,11 +15,11 @@
               --r-mono: ui-monospace, Menlo, Consolas, monospace; }
       .report-doc { background: var(--r-bg); color: var(--r-text);
         font: 12.5px/1.8 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
-      .report-doc h1 { font-size: 20px; margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--r-border); }
-      .report-doc h2 { font-size: 15px; margin: 20px 0 8px; padding-left: 8px; border-left: 3px solid var(--r-accent); }
-      .report-doc h3 { font-size: 13.5px; margin: 16px 0 6px; }
+      .report-doc h1 { font-size: 20px; color: var(--r-text); margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--r-border); }
+      .report-doc h2 { font-size: 15px; color: var(--r-text); margin: 20px 0 8px; padding-left: 8px; border-left: 3px solid var(--r-accent); }
+      .report-doc h3 { font-size: 13.5px; color: var(--r-text); margin: 16px 0 6px; }
       .report-doc h4 { font-size: 12.5px; margin: 14px 0 6px; color: var(--r-muted); }
-      .report-doc p { margin: 0 0 9px; }
+      .report-doc p { margin: 0 0 9px; color: var(--r-text); }
       .report-doc strong { color: #fff; }
       .report-doc .pos { color: var(--r-pos, #3fb950); }
       .report-doc .neg { color: var(--r-neg, #f8514d); }

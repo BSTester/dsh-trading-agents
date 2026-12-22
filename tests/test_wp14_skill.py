@@ -99,10 +99,11 @@ class SubagentDivisionTest(unittest.TestCase):
                 f"{name} 未给出工具通道：{line}")
 
     def test_routing_against_other_paths(self):
-        """与快路径/12 角色流程的分工必须写明（避免抢跑重型流程）。"""
+        """与快路径/单大脑全维分析的分工必须写明（已移除 12 角色多空辩论）。"""
         self.assertIn("quant-trading", TEXT)
-        self.assertIn("trading-agents", TEXT)
-        self.assertIn("12 角色", TEXT)
+        self.assertIn("quant-analysis", TEXT)
+        self.assertIn("单大脑", TEXT)
+        self.assertNotIn("12 角色", TEXT)
 
 
 class BoundaryClauseTest(unittest.TestCase):

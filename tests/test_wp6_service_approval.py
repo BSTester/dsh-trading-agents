@@ -64,8 +64,11 @@ DISCOVERY_PROXY = list(mcp_discovery.PROXY_NAMES)
 DISCOVERY_SURFACE = len(DISCOVERY_KEEP) + len(DISCOVERY_PROXY)
 #: 桥接面里**不**标只读的写类工具（逐名钉死，防「悄悄把写类标成只读」；条数不写死——
 #: 路由在演进，断言的是「这个集合 ≡ NON_READONLY_PATHS 的映射」）。
-V3_NON_READONLY = frozenset({"v3_strategy_run", "v3_oms_sync", "v3_credentials",
-                             "v3_sdk_prompt"})
+V3_NON_READONLY = frozenset({
+    "v3_strategy_run", "v3_oms_sync", "v3_credentials", "v3_sdk_prompt",
+    "v3_calibration_record", "v3_calibration_evaluate",
+    "v3_brain_pi_config", "v3_brain_pi_analyze", "v3_brain_pi_chat", "v3_brain_pi_publish",
+})
 V3_PREFIX = "v3_"
 V3_ROUTE_PREFIX = "/api/v3/"
 

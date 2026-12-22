@@ -2,6 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { App as AntApp, ConfigProvider, theme as antdTheme } from "antd";
 import zhCN from "antd/locale/zh_CN";
+import "./styles/modern-web.css";
 import Shell from "./app.jsx";
 
 // 设计稿 token（与 /v3/ 版同一套；保证两版配色/语义色一致）

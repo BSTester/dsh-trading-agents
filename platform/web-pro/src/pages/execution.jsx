@@ -238,15 +238,8 @@ function ExecHeader({ mode, planEnv, planErr, orders, deals, omsNote, nav, onOpe
       <Alert
         type="warning"
         showIcon
-        message="平台不含下单入口：执行只经「执行已冻结计划」（plan-execute）+ 人工确认；LIVE 需逐字口令「确认执行」"
-        description={
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            本页只有两条写通道，且都只在人工点击后发生：① 冻结计划执行（<Text code>POST /api/wb/plan-execute</Text>，人工二次确认）与
-            ② 人工审批决定（<Text code>POST /api/wb/confirm-decide</Text>，载荷严格 {"{id, decision}"}）。
-            台账里 stage=manual 是**平台侧台账**的审批阶段（超单笔上限退回人工），**不是**券商待确认；平台不提供逐单下单/改单/撤单入口。
-            {omsNote ? ` OMS 说明：${omsNote}` : ""}
-          </Text>
-        }
+        message="执行冻结计划需二次确认；实盘需输入口令「确认执行」"
+        description={omsNote ? <Text type="secondary" style={{ fontSize: 12 }}>{omsNote}</Text> : undefined}
       />
       <Row gutter={[12, 12]} style={{ marginTop: 12 }}>
         <Col xs={12} md={6}>
@@ -1019,12 +1012,10 @@ function PlanModal({ open, onClose, planEnv, planErr, mode, wb, reloadGate }) {
           </Form>
         ) : null}
         <Alert type={armed ? "warning" : "info"} showIcon
-          message={armed ? "已进入待确认态：再次点击才提交" : "首次点击只进入待确认态"}
+          message={armed ? "已进入待确认态：再次点击提交" : "首次点击进入待确认态"}
           description={
             <Text type="secondary" style={{ fontSize: 12 }}>
-              执行已冻结计划是<Text strong>唯一受约束下单入口</Text>：下方按钮需<Text strong>人工二次确认</Text>——首次点击只进入待确认态并展示将提交的载荷，
-              第二次点击才写入指令文件；LIVE 还需逐字口令「{PLAN_CONFIRM_WORD}」。提交 plan_hash + expected_mode（模式已变化会被服务端拒绝，请刷新重试），
-              取消用 action=cancel。本页不含逐单下单入口。
+              点击按钮后需再次确认提交；实盘模式需输入口令「{PLAN_CONFIRM_WORD}」。
             </Text>
           } />
         {armed ? (
@@ -1111,11 +1102,10 @@ function ConfirmChannel({ env, envErr, pending, ttlMs, wb, reload, onDecided }) 
         <Alert type="error" showIcon message="待确认请求读取失败" description={<Text code>{envErr}</Text>} />
       ) : !pending || !pending.id ? (
         <Space direction="vertical" size={8} style={{ width: "100%" }}>
-          <Alert type="info" showIcon message="当前无待确认请求（空闲）"
+          <Alert type="info" showIcon message="当前无待确认请求"
             description={
               <Text type="secondary" style={{ fontSize: 12 }}>
-                只有实盘写操作（下单/改单/撤单）才会产生待确认；SIM 模式与只读动作不产生。请求出现后本区块每 10 秒自动重读一次。
-                没有待确认请求时按钮不可用（决策载荷必须带服务端给出的 id，本页不能凭空构造）。
+                仅实盘写操作会产生待确认请求，有请求时每 10 秒自动刷新。
               </Text>
             } />
           <Space>
@@ -1162,8 +1152,7 @@ function ConfirmChannel({ env, envErr, pending, ttlMs, wb, reload, onDecided }) 
             </Button>
           </Space>
           <Text type="secondary" style={{ fontSize: 12 }}>
-            批准是唯一能授权实盘操作的通道：决策载荷只有 {"{id, decision}"}，本页不能填写任何下单参数。首次点击只进入待确认态，
-            <Text strong>第二次点击才提交</Text>；决定后立刻重读 confirmation。TTL {ttlText}，到期或未知一律按拒绝（fail-closed）。
+            首次点击进入待确认态，<Text strong>第二次点击提交</Text>。TTL {ttlText}，超时按拒绝处理。
           </Text>
           {msg ? <Alert type={msg.tone === "ok" ? "success" : msg.tone === "err" ? "error" : "warning"} showIcon message={msg.text} /> : null}
         </Space>
@@ -1306,7 +1295,7 @@ export default function 执行审批Page() {
           reload={reloadGate} onDecided={oms.refresh} />
       </Block>
       <Block title="无数据源项">
-        <ProCard title="无数据源项（逐项写明原因，不填占位数字）" bordered>
+        <ProCard title="未接入数据源" bordered>
           <Space direction="vertical" size={4} style={{ width: "100%" }}>
             {[
               { what: "模块化执行参数（TWAP 片数 / 执行算法）", why: "工具面无执行算法参数与切片计划数据源" },
@@ -1316,17 +1305,12 @@ export default function 执行审批Page() {
             ].map((item) => (
               <Text key={item.what} style={{ fontSize: 12 }}>
                 <Text strong>{item.what}</Text>
-                <Text type="secondary">：{noSourceText(item.what, item.why)}</Text>
+                <Text type="secondary">：无数据源 · {item.why}</Text>
               </Text>
             ))}
           </Space>
         </ProCard>
       </Block>
-      <Text type="secondary" style={{ fontSize: 12 }}>
-        数据来源：/api/v3/execution?market={market}、/api/v3/oms/orders?market={market}、/api/v3/metrics（{metricsEnv.toolTotal === undefined ? "—" : metricsEnv.toolTotal} 个工具面工具，工作台{metricsEnv.workbenchUp ? "在线" : "不可达"}）、
-        /api/v3/audit 与 /api/wb/plan、/api/wb/confirmation 实时接口 · 当前市场：{marketLabel(market)} · 持仓 as_of {fmt.stamp(positions && positions.as_of)} · 唯一受约束执行入口（plan-execute + 人工二次确认）。页面不含占位数字。
-        {" "}<Link href="/v3/execution.html">对照设计稿原样版</Link>
-      </Text>
       <PlanModal open={modalOpen} onClose={() => setModalOpen(false)} planEnv={plan.value} planErr={planErr}
         mode={mode} wb={wb} reloadGate={reloadGate} />
     </Space>

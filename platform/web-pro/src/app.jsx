@@ -1,21 +1,23 @@
 // V3 工作台（Ant Design Pro 版）外壳：菜单分组与设计稿一致（监控/研究/交易/系统），
-// 9 个页面与 /v3/ 版**功能模块一一对应**；数据同样来自 /api/v3/* 与 /api/wb/*。
+// 10 个页面按路由懒加载分包，支持 View Transitions 过渡、动态页面标题与无障碍焦点路由。
 // 路由用 hash（#/<key>），因此不需要服务端 SPA 回退。
 import React from "react";
+import { flushSync } from "react-dom";
 import { ProLayout } from "@ant-design/pro-components";
-import { Badge, Space, Tooltip, Typography } from "antd";
+import { Badge, Skeleton, Space, Tooltip, Typography } from "antd";
 import { useV3 } from "./services/api.js";
 import { MarketPicker, MarketProvider } from "./services/marketContext.jsx";
-import OverviewPage from "./pages/overview.jsx";
-import BrainPage from "./pages/brain.jsx";
-import MarketPage from "./pages/market.jsx";
-import StrategyPage from "./pages/strategy.jsx";
-import ResearchPage from "./pages/research.jsx";
-import RiskPage from "./pages/risk.jsx";
-import ExecutionPage from "./pages/execution.jsx";
-import GatewayPage from "./pages/gateway.jsx";
-import ToolsPage from "./pages/tools.jsx";
-import SettingsPage from "./pages/settings.jsx";
+
+const OverviewPage = React.lazy(() => import("./pages/overview.jsx"));
+const BrainPage = React.lazy(() => import("./pages/brain.jsx"));
+const MarketPage = React.lazy(() => import("./pages/market.jsx"));
+const StrategyPage = React.lazy(() => import("./pages/strategy.jsx"));
+const ResearchPage = React.lazy(() => import("./pages/research.jsx"));
+const RiskPage = React.lazy(() => import("./pages/risk.jsx"));
+const ExecutionPage = React.lazy(() => import("./pages/execution.jsx"));
+const GatewayPage = React.lazy(() => import("./pages/gateway.jsx"));
+const ToolsPage = React.lazy(() => import("./pages/tools.jsx"));
+const SettingsPage = React.lazy(() => import("./pages/settings.jsx"));
 
 // 分组与顺序 = 设计稿左侧导航（/v3/*.html 的 .nav-group/.nav-cat）
 const GROUPS = [
@@ -44,21 +46,26 @@ function currentKey() {
   return (window.location.hash.replace(/^#\/?/, "").split("?")[0]) || "overview";
 }
 
-/** 页头：统一市场切换 + 模式徽章 + 数据时点 + 切到设计稿原样版的入口（两版并存，互相可跳） */
-function HeaderExtra({ pageKey }) {
+function prefersReducedMotion() {
+  return typeof window !== "undefined"
+    && typeof window.matchMedia === "function"
+    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/** 页头：统一市场切换 + 模式徽章 + 数据时点 */
+function HeaderExtra() {
   const overview = useV3("overview", {});
   const mode = overview.value?.mode ?? null;
-  const page = PAGES.find((item) => item.key === pageKey);
   return (
     <Space size="middle">
       <MarketPicker />
-      <Tooltip title="数据来自本服务 /api/v3/*；模式以工作台为准">
+      <Tooltip title="当前交易模式">
         <Badge
           status={mode === "live" ? "error" : "processing"}
           text={mode ? (mode === "live" ? "LIVE 实盘" : "SIM 模拟盘") : "模式未知"}
         />
       </Tooltip>
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+      <Typography.Text type="secondary" style={{ fontSize: 12, fontVariantNumeric: "tabular-nums" }}>
         {overview.value?.generated_at ? `数据时点 ${String(overview.value.generated_at).slice(0, 19)}` : "数据时点 —"}
       </Typography.Text>
     </Space>
@@ -67,14 +74,63 @@ function HeaderExtra({ pageKey }) {
 
 export default function Shell() {
   const [key, setKey] = React.useState(currentKey());
+  const activeKeyRef = React.useRef(key);
+  const mainRef = React.useRef(null);
+
+  const navigateTo = React.useCallback((nextKey, { updateHash = true } = {}) => {
+    if (!PAGES.some((p) => p.key === nextKey)) return;
+    if (nextKey === activeKeyRef.current) return;
+    activeKeyRef.current = nextKey;
+    if (updateHash && currentKey() !== nextKey) {
+      window.location.hash = `#/${nextKey}`;
+    }
+    const focusMain = () => {
+      mainRef.current?.focus({ preventScroll: true });
+    };
+    const canTransition = typeof document !== "undefined"
+      && typeof document.startViewTransition === "function"
+      && !prefersReducedMotion();
+
+    if (!canTransition) {
+      setKey(nextKey);
+      queueMicrotask(focusMain);
+      return;
+    }
+    try {
+      const transition = document.startViewTransition(() => {
+        flushSync(() => setKey(nextKey));
+      });
+      transition.finished.then(focusMain, focusMain);
+    } catch {
+      setKey(nextKey);
+      queueMicrotask(focusMain);
+    }
+  }, []);
+
   React.useEffect(() => {
-    const onHash = () => setKey(currentKey());
+    const onHash = () => navigateTo(currentKey(), { updateHash: false });
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, []);
+  }, [navigateTo]);
+
   const page = PAGES.find((item) => item.key === key) ?? PAGES[0];
+
+  React.useEffect(() => {
+    document.title = `${page.name} · 量化决策平台 V3`;
+  }, [page.name]);
+
   return (
     <MarketProvider>
+      <a
+        href="#main-content"
+        className="skip-link visually-hidden"
+        onClick={(event) => {
+          event.preventDefault();
+          mainRef.current?.focus();
+        }}
+      >
+        跳转到主内容区
+      </a>
       <ProLayout
         title="量化决策平台 V3 · 工作台"
         layout="mix"
@@ -88,30 +144,36 @@ export default function Shell() {
           })),
         }}
         location={{ pathname: `/${page.key}` }}
-        menuItemRender={(item, dom) => (
-          <a
-            href={`#/${String(item.path).replace(/^\//, "")}`}
-            onClick={(event) => {
-              event.preventDefault();
-              const next = String(item.path).replace(/^\//, "");
-              if (PAGES.some((p) => p.key === next)) {
-                window.location.hash = `#/${next}`;
-                setKey(next);
-              }
-            }}
-          >
-            {dom}
-          </a>
-        )}
-        avatarProps={{ render: () => <HeaderExtra pageKey={page.key} /> }}
-        footerRender={() => (
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            数据来源：本服务 /api/v3/*（工作台工具面 / 富途行情 / 台账）· 取不到的项显式标注「无数据源」·
-            执行与授权写动作仅经既有受约束入口
-          </Typography.Text>
-        )}
+        menuItemRender={(item, dom) => {
+          const target = String(item.path).replace(/^\//, "");
+          const isCurrent = target === page.key;
+          return (
+            <a
+              href={`#/${target}`}
+              aria-current={isCurrent ? "page" : undefined}
+              onClick={(event) => {
+                event.preventDefault();
+                navigateTo(target, { updateHash: true });
+              }}
+            >
+              {dom}
+            </a>
+          );
+        }}
+        avatarProps={{ render: () => <HeaderExtra /> }}
+        footerRender={false}
       >
-        {page.element}
+        <main
+          id="main-content"
+          ref={mainRef}
+          tabIndex={-1}
+          aria-label={page.name}
+          className="mwg-main-content"
+        >
+          <React.Suspense fallback={<Skeleton active paragraph={{ rows: 8 }} style={{ padding: 16 }} />}>
+            {page.element}
+          </React.Suspense>
+        </main>
       </ProLayout>
     </MarketProvider>
   );

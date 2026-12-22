@@ -203,6 +203,43 @@ TABLE_SPECS = {
         "json": ("stages",),
         "index": (("at",),),
     },
+    "dossiers": {
+        "key": "id",
+        "order": "created_at",
+        "time": "created_at",
+        "columns": (
+            ("id", "TEXT", ("id", "dossier_id")),
+            ("ticker", "TEXT", ("ticker",)),
+            ("market", "TEXT", ("market",)),
+            ("depth", "TEXT", ("depth",)),
+            ("as_of", "TEXT", ("as_of",)),
+            ("coverage_score", "REAL", ("coverage_score",)),
+            ("created_at", "TEXT", ("created_at",)),
+        ),
+        "json": (),
+        "index": (("ticker",), ("market",), ("created_at",)),
+    },
+    "decision_calibration": {
+        "key": "id",
+        "order": "created_at",
+        "time": "created_at",
+        "columns": (
+            ("id", "TEXT", ("id", "decision_id")),
+            ("dossier_id", "TEXT", ("dossier_id",)),
+            ("ticker", "TEXT", ("ticker",)),
+            ("market", "TEXT", ("market",)),
+            ("rating", "TEXT", ("rating",)),
+            ("entry_price", "REAL", ("entry_price",)),
+            ("invalidation_price", "REAL", ("invalidation_price",)),
+            ("status", "TEXT", ("status",)),
+            ("t5_return", "REAL", ("t5_return",)),
+            ("t20_return", "REAL", ("t20_return",)),
+            ("invalidated", "INTEGER", ("invalidated",)),
+            ("created_at", "TEXT", ("created_at",)),
+        ),
+        "json": (),
+        "index": (("ticker",), ("market",), ("status",), ("created_at",)),
+    },
 }
 
 #: 事件表（含 payload 列）——kv / schema_version 是内部表，不在 append_event 的可用面里。
@@ -416,7 +453,7 @@ for _table, _spec in TABLE_SPECS.items():
 
 
 def _schema_ready(conn):
-    """快路径探测：schema_version 到位且哨兵表在 → 不必再跑一遍 DDL。
+    """快路径探测：schema_version 到位且全部注册表均存在 → 不必再跑一遍 DDL。
 
     每次读都跑 DDL 会让并发读也去抢写锁；稳态下（99% 的调用）这里只花两条只读语句。
     """
@@ -425,9 +462,9 @@ def _schema_ready(conn):
         version = row["version"] if row is not None else None
         if version != SCHEMA_VERSION:
             return False
-        found = conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' "
-                             "AND name = 'oms_orders'").fetchone()
-        return found is not None
+        rows = conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+        existing = {r["name"] for r in rows}
+        return set(TABLES).issubset(existing)
     except sqlite3.Error:
         return False
 

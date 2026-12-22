@@ -405,8 +405,8 @@ export default function MarketPage() {
     : null;
 
   const mcpMs = mt && mt.mcp ? mt.mcp.avgMs : null;
-  const sdkReason = (br && br.sdk && br.sdk.reason) || "本服务未挂载 SDK JSON-RPC 通道";
-  const headlessReason = (br && br.headless && br.headless.reason) || "本服务未挂载 Headless CLI 子通道";
+  const sdkReason = (br && br.sdk && br.sdk.reason) || "SDK 通道未连接";
+  const headlessReason = (br && br.headless && br.headless.reason) || "Headless 通道未连接";
 
   /* ── sec-2 盘口深度（真实五档；A 股权限缺口时走 error 分支） ── */
   const obLevels = (() => {

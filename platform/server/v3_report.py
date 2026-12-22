@@ -239,7 +239,7 @@ def report_html(report: dict, *, mode: str | None = None, sources: list | None =
 <section class="cover">
   <div class="brand">量化决策平台 V3 · 研究报告</div>
   <h1>{html.escape(ticker)} 研究报告</h1>
-  <div class="subtitle">Harness 决策大脑 · trading-agents 多角色投研流水线产出</div>
+  <div class="subtitle">量化研究报告</div>
   <div class="rule"></div>
   <div class="rating">{html.escape(rating)}</div>
   <table class="meta">
@@ -271,10 +271,34 @@ def report_html(report: dict, *, mode: str | None = None, sources: list | None =
 
 
 def chromium_bin() -> str | None:
-    """可用浏览器可执行文件（可用 QUANT_CHROMIUM_BIN 覆盖）。"""
-    return os.environ.get("QUANT_CHROMIUM_BIN") or shutil.which("chromium") or shutil.which(
-        "chromium-browser"
-    ) or shutil.which("google-chrome")
+    """可用浏览器可执行文件（可用 QUANT_CHROMIUM_BIN 覆盖，兼容 Linux 与 macOS）。"""
+    env_bin = os.environ.get("QUANT_CHROMIUM_BIN")
+    if env_bin:
+        return env_bin
+    for name in ("chromium", "chromium-browser", "google-chrome"):
+        found = shutil.which(name)
+        if found:
+            return found
+    for mac_path in (
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    ):
+        if os.path.isfile(mac_path):
+            return mac_path
+    # 兜底检查本机 Playwright 缓存的 Chromium
+    pw_root = os.path.expanduser("~/Library/Caches/ms-playwright")
+    if os.path.isdir(pw_root):
+        for entry in sorted(os.listdir(pw_root), reverse=True):
+            if entry.startswith("chromium-"):
+                for rel in (
+                    "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+                    "chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+                ):
+                    cand = os.path.join(pw_root, entry, rel)
+                    if os.path.isfile(cand):
+                        return cand
+    return None
 
 
 def render_pdf(html_text: str, *, timeout: int = 90) -> tuple[bytes | None, dict]:

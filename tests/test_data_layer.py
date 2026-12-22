@@ -724,7 +724,7 @@ class SkillGuidanceTests(unittest.TestCase):
     """
 
     def _skill(self):
-        return (ROOT / "skills" / "trading-agents" / "SKILL.md").read_text(encoding="utf-8")
+        return (ROOT / "skills" / "quant-analysis" / "SKILL.md").read_text(encoding="utf-8")
 
     def test_requires_an_actual_tool_call(self):
         text = self._skill()

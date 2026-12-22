@@ -140,28 +140,13 @@ FUTU_CHANNELS = ("openapi", "mcp")
 #: 装配**，它自己的 ``/api/v3/sdk/*`` 才是它的读数口。本模块**刻意不直连** SDK 运行时
 #: （``get_runtime()`` 会创建 ``SdkRuntime`` 对象并 arm atexit —— 只读视图不该在抓取路径上
 #: 造对象），因此这里报的是「本视图没有 SDK 会话事实来源」，而不是「没有这条通道」。
-SDK_REASON = ("SDK JSON-RPC 通道由 server/v3_sdk.py 提供（/api/v3/sdk/status 是它的读数口）；"
-              "本模块刻意不直连 SDK 运行时（get_runtime() 会创建运行时对象），"
-              "故此处不报会话/回合读数。")
-#: Headless 通道的**准确**措辞（2026-09-20 修）。旧文案是「本服务未挂载 Headless CLI
-#: 子通道（无 dsh --profile headless 子进程调度）」——**已失效**：``server/v3_headless.py``
-#: 已实现完整的 Headless Runner（真实 spawn ``dsh --profile headless``、白名单/熔断/调用日志
-#: 落 ``v3_db.headless_log``）并在本机真机跑通。因此这里改成对**接线状态**的诚实描述：
-#: 通道已实现、是否被平台调度线程保活由 ``headless.schedulerAlive`` 如实反映（见
-#: :func:`_headless_status`）。取数路径只读 ``v3_headless`` 的公开只读函数 + 进程内注册表，
-#: 不 import 任何写路径、不起进程。
-HEADLESS_REASON = ("Headless CLI 子进程通道已实现（server/v3_headless.py：真实 spawn "
-                   "dsh --profile headless + 白名单 + 熔断 + 调用日志落 v3_db.headless_log）；"
-                   "该模块未注册进本进程（装配未接线）→ 调度状态/下次触发时间不可读。"
-                   "headless.today/last 仍直接读 v3_db.headless_log 的真实记录。")
+SDK_REASON = "SDK 会话通道未连接（v3_sdk 状态接口：/api/v3/sdk/status）"
+HEADLESS_REASON = "Headless 调度通道已实现，当前调度线程未启动。"
 HEADLESS_COMMAND = 'dsh --profile headless "<task>"'
-MCP_PROTOCOL = ("MCP streamable-http（/mcp，SDK 2.2.0 的 streamable_http_app）；"
-                "stdio 由 dsh 侧按需拉起")
-SDK_PROTOCOL = "换行分帧 JSON-RPC / stdio（未挂载）"
+MCP_PROTOCOL = "MCP streamable-http（/mcp）"
+SDK_PROTOCOL = "JSON-RPC / stdio（未连接）"
 
-MODE_NOTE = ("模式切换（sim/live）沿用既有工作台 Web 闸门：switch_mode 只接受切到 sim；"
-             "sim→live 必须由用户在 Web（默认 http://127.0.0.1:8397）输入口令完成；"
-             "V3.0 不另开口子。")
+MODE_NOTE = "switch_mode 仅支持切换至 SIM；切换实盘需在设置页输入确认口令。"
 OMS_NOTE = ("执行入口只有一个：既有工作台 Web 的「执行已冻结计划」（plan_execute）+ 人工确认"
             "（live 需口令「确认执行」）。V3 只登记、风控分级、对账与展示，不提供任何下单通道。")
 #: 「没有新鲜行业读数」时 ``industry_source`` 的取值。**只用 ``no-data`` 这一个词**：

@@ -28,6 +28,7 @@ import { ProCard } from "@ant-design/pro-components";
 import { fmt, noSourceText, useV3 } from "../services/api.js";
 import { useMarket, marketTicker } from "../services/marketContext.jsx";
 import { BarList } from "../components/charts.jsx";
+import PiBrainWorkbench from "../components/PiBrainWorkbench.jsx";
 
 const { Text, Title } = Typography;
 
@@ -55,7 +56,7 @@ const numOr = (value, digits = 2) =>
  *   global=false → 「当前市场 {label} {market}」（决策结论 / 提案）
  */
 function ScopeTag({ market, label, global = false, text }) {
-  const scope = text || (global ? "全局口径，不按市场拆分" : `当前市场 ${label} ${market}`);
+  const scope = text || (global ? "全局" : `${label} ${market}`);
   return (
     <Tag color={global ? "default" : "blue"} style={{ marginInlineEnd: 0 }}>
       {scope}
@@ -159,9 +160,9 @@ export default function BrainPage() {
   const newsSymbol = newsTicker.replace(/^[A-Za-z]+\./, "");
   const news = useV3("news", { symbol: newsSymbol, limit: 5 });
 
-  const sdkReason = (br && br.sdk && br.sdk.reason) || "本服务未挂载 SDK JSON-RPC 通道";
+  const sdkReason = (br && br.sdk && br.sdk.reason) || "SDK 通道未连接";
   const headlessReason =
-    (br && br.headless && br.headless.reason) || "本服务未挂载 Headless CLI 子通道";
+    (br && br.headless && br.headless.reason) || "Headless 通道未连接";
   const sdkTurns = asArray(br && br.sdk && br.sdk.turns);
   const sdkEvents = asArray(br && br.sdk && br.sdk.events);
   const headlessLast = asArray(br && br.headless && br.headless.last);
@@ -183,10 +184,10 @@ export default function BrainPage() {
   const sessionOptions = [
     {
       value: "strategy-run",
-      label: `研究流水线 · ${run ? fmt.stamp(run.asOf) : "无数据源"}（/api/v3/strategy 最近一轮）`,
+      label: `研究流水线 · ${run ? fmt.stamp(run.asOf) : "无记录"}`,
     },
-    { value: "sdk", label: `SDK 会话 · ${sdkTurns[0] && sdkTurns[0].sessionId ? sdkTurns[0].sessionId : "无数据源（通道未挂载）"}` },
-    { value: "headless", label: "Headless 任务 · 无数据源（通道未挂载）" },
+    { value: "sdk", label: `SDK 会话 · ${sdkTurns[0] && sdkTurns[0].sessionId ? sdkTurns[0].sessionId : "未连接"}` },
+    { value: "headless", label: "Headless 任务 · 未连接" },
   ];
   const channelPills = [
     {
@@ -377,7 +378,7 @@ export default function BrainPage() {
       title: "建议操作",
       dataIndex: "action_hint",
       width: 220,
-      render: (value) => <Text type="secondary" style={{ fontSize: 11 }}>{value ? String(value) : "—（接口未返回 action_hint）"}</Text>,
+      render: (value) => <Text type="secondary" style={{ fontSize: 11 }}>{value ? String(value) : "—"}</Text>,
     },
   ];
 
@@ -431,7 +432,7 @@ export default function BrainPage() {
       tag: "记录",
       color: "green",
       title: `决策记录：${String(br.sources.decision)}`,
-      meta: "本服务落盘路径",
+      meta: "记录路径",
       scope: `当前市场 ${label} ${market}（/api/v3/brain?market=${market}）`,
     });
   }
@@ -478,8 +479,8 @@ export default function BrainPage() {
   const writeLog = () => {
     message.info(
       run
-        ? `决策日志：本服务无写入接口；研究产物落盘于 ${String(run.asOf)} 的流水线记录`
-        : "决策日志：本服务无写入接口，且当前无流水线记录",
+        ? `研究记录时间：${String(run.asOf)}`
+        : "当前无流水线记录",
     );
   };
 
@@ -499,9 +500,6 @@ export default function BrainPage() {
         }
         extra={
           <Space size={12} wrap>
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              平台是身体，DeepSeek Harness 是决策大脑 · 一次决策的完整推理：观察 → 推理 → 行动 → 反馈
-            </Text>
             <Badge status={mode === "live" ? "error" : "processing"} text={mode === "live" ? "LIVE 实盘" : mode ? "SIM 模拟盘" : "模式未知"} />
             <Text style={{ ...MONO, fontSize: 12 }}>权益 {fmt.money(ov && ov.equity && ov.equity.current)}</Text>
             <Typography.Link onClick={refreshAll}>刷新</Typography.Link>
@@ -512,20 +510,20 @@ export default function BrainPage() {
         <Space size={8} wrap>
           <ScopeTag market={market} label={label} />
           {channelPills.map((pill) => (
-            <Tooltip key={pill.key} title={`${pill.title}（全局口径，不按市场拆分）`}>
+            <Tooltip key={pill.key} title={pill.title}>
               <Tag color={pill.ok ? "success" : "warning"} style={{ marginInlineEnd: 0 }}>
                 {pill.text}
               </Tag>
             </Tooltip>
           ))}
           <Text type="secondary" style={{ ...MONO, fontSize: 11 }}>
-            数据时点 {fmt.stamp(ov && ov.generated_at)}
+            {fmt.stamp(ov && ov.generated_at)}
           </Text>
         </Space>
-        <Text type="secondary" style={{ fontSize: 11, display: "block", marginTop: 6 }}>
-          {`口径：页头权益与三通道 State 为全局口径（不按市场拆分，权益来自单一台账）；本页按当前市场 ${label} ${market} 过滤的是决策结论 / 提案与因子证据。`}
-        </Text>
       </ProCard>
+
+      {/* Pi 单大脑全维量化综合分析工作台 */}
+      <PiBrainWorkbench />
 
       {/* 市场取数失败（含 market/no-universe）如实展示：只标注原因，不用旧市场数据顶替 */}
       {brainError || strategyError || factorsError ? (
@@ -566,7 +564,7 @@ export default function BrainPage() {
                 key: "model",
                 label: "模型路由",
                 children: (
-                  <Tooltip title="本服务未挂载 SDK / Headless 会话通道：本页不提供模型型号与路由">
+                  <Tooltip title="会话通道未连接">
                     <Text type="secondary">无数据源</Text>
                   </Tooltip>
                 ),
@@ -575,7 +573,7 @@ export default function BrainPage() {
                 key: "effort",
                 label: "推理强度",
                 children: (
-                  <Tooltip title="本服务未挂载 SDK / Headless 会话通道：本页不提供推理强度">
+                  <Tooltip title="会话通道未连接">
                     <Text type="secondary">无数据源</Text>
                   </Tooltip>
                 ),
@@ -620,40 +618,27 @@ export default function BrainPage() {
         <Divider style={{ margin: "12px 0" }} />
         <Space size={8} wrap>
           <Tag color={run ? "success" : "default"}>
-            {run ? `研究流水线已完成 · 提案 ${proposals.length} 条` : "无数据源 · 研究流水线尚无落盘记录"}
+            {run ? `研究流水线已完成 · 提案 ${proposals.length} 条` : "无流水线记录"}
           </Tag>
-          <ScopeTag
-            market={market}
-            label={label}
-            text={
-              runMarket
-                ? `当前市场 ${label} ${market} · run 回显 market=${runMarket}`
-                : `当前市场 ${label} ${market} · run 未记录 market（按后端返回原样展示）`
-            }
-          />
+          <ScopeTag market={market} label={label} text={runMarket ? `${label} ${runMarket}` : `${label} ${market}`} />
           <Text type="secondary" style={{ fontSize: 11 }}>
-            来源 /api/v3/strategy?market={market}（as_of {run ? fmt.stamp(run.asOf) : "—"}）· 会话通道为全局口径（不按市场拆分）·
-            SDK：{sdkReason} · Headless：{headlessReason}
+            {run ? fmt.stamp(run.asOf) : "—"}
           </Text>
         </Space>
       </ProCard>
 
       {/* sec-2 推理流 */}
       <ProCard
-        title="推理流 · 研究流水线 PDAT → PET"
+        title="推理流 · PDAT → PET"
         bordered
         loading={strategy.loading || brain.loading}
         extra={
           <Space size={8} wrap>
-            <ScopeTag market={market} label={label} global />
-            <Text type="secondary" style={{ fontSize: 11 }}>本轮 {pipelineItems.length} 个阶段</Text>
+            <ScopeTag market={market} label={label} />
+            <Text type="secondary" style={{ fontSize: 11 }}>{pipelineItems.length} 阶段</Text>
           </Space>
         }
       >
-        <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-          {`口径：Agent Loop 事件流（step/start · tool/call · tool/result · turn/end）与工具执行为进程级全局口径（不按市场拆分）；
-          下方研究流水线 PDAT → PET 取自当前市场 ${label} ${market} 的 run（/api/v3/strategy?market=${market}${runMarket ? ` · 回显 market=${runMarket}` : run ? " · 该轮未记录 market" : ""}）。`}
-        </Text>
         {strategy.error ? <BlockError name="推理流（/api/v3/strategy）" error={strategy.error} /> : null}
         {strategyError ? (
           <Alert
@@ -705,12 +690,7 @@ export default function BrainPage() {
           ) : toolRows.length === 0 ? (
             <NoSource what="工具调用分布" why="GET /api/v3/metrics 未返回任何工具调用计数（进程内计数为空）" />
           ) : (
-            <>
-              <BarList items={toolRows} />
-              <Text type="secondary" style={{ fontSize: 11, display: "block", marginTop: 8 }}>
-                服务端只暴露调用计数与平均耗时（mcp.tools + wb.byTool），不提供逐次耗时瀑布；本卡为全局口径（不按市场拆分）
-              </Text>
-            </>
+            <BarList items={toolRows} />
           )}
         </ProCard>
 
@@ -754,26 +734,15 @@ export default function BrainPage() {
         extra={
           <Space size={8} wrap>
             <Text type="secondary" style={{ fontSize: 11 }}>
-              {run ? `as_of ${fmt.stamp(run.asOf)} 产出` : "无数据源"}
+              {run ? fmt.stamp(run.asOf) : "—"}
             </Text>
-            <ScopeTag
-              market={market}
-              label={label}
-              text={
-                runMarket
-                  ? `当前市场 ${label} ${market} · market=${runMarket}`
-                  : `当前市场 ${label} ${market} · market:null（该轮未记录市场，按后端返回原样展示）`
-              }
-            />
+            <ScopeTag market={market} label={label} text={runMarket ? `${label} ${runMarket}` : `${label} ${market}`} />
             <Tag color={proposals.length ? "blue" : "default"}>
-              {proposals.length ? `增持 ${increases} / 减持 ${decreases}` : "无数据源"}
+              {proposals.length ? `增持 ${increases} / 减持 ${decreases}` : "无提案"}
             </Tag>
           </Space>
         }
       >
-        <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-          {`口径：决策结论与提案按当前市场 ${label} ${market} 过滤（/api/v3/${runFromStrategy ? "strategy" : "brain"}?market=${market}）；旧 run 未记录 market 时标注 market:null 并按后端返回原样展示，不做市场归属推断。`}
-        </Text>
         {strategy.error ? <BlockError name="决策结论（/api/v3/strategy）" error={strategy.error} /> : null}
         {strategyError || brainError ? (
           <Alert
@@ -786,7 +755,7 @@ export default function BrainPage() {
         {!run || proposals.length === 0 ? (
           <NoSource
             what="决策结论"
-            why={strategyError || brainError || `当前市场 ${label} ${market} 未返回任何调仓建议提案（可经工作台受约束入口生成一轮）`}
+            why={strategyError || brainError || `当前市场 ${label} ${market} 尚无调仓建议提案`}
           />
         ) : (
           <>
@@ -804,7 +773,7 @@ export default function BrainPage() {
                       <Text strong>{fmt.dash(item.action)}</Text> 目标权重 <span style={MONO}>{numOr(item.targetWeightPct, 1)}%</span> · 风险{" "}
                       <span style={MONO}>{fmt.dash(item.riskLevel)}</span>：{String(item.basis || "—")}
                       <Text type="secondary" style={{ display: "block", fontSize: 11 }}>
-                        {item.action_hint ? String(item.action_hint) : "—（接口未返回 action_hint，本页不代平台给执行建议）"}
+                        {item.action_hint ? String(item.action_hint) : "—"}
                       </Text>
                     </li>
                   ))}
@@ -877,20 +846,15 @@ export default function BrainPage() {
         loading={factors.loading || news.loading || audit.loading}
         extra={
           <Space size={8} wrap>
-            <ScopeTag market={market} label={label} text={`当前市场 ${label} ${market}`} />
-            <Text type="secondary" style={{ fontSize: 11 }}>共 {evidence.length} 条</Text>
+            <ScopeTag market={market} label={label} />
+            <Text type="secondary" style={{ fontSize: 11 }}>{evidence.length} 条</Text>
           </Space>
         }
       >
-        <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-          口径：因子矩阵与研究流水线按当前市场过滤；审计链为全局口径（不按市场拆分）；资讯接口不带 market，按标的代码取数。
-        </Text>
         {evidence.length === 0 ? (
           <NoSource
             what="引用证据"
-            why={
-              strategyError || factorsError || `当前市场 ${label} ${market} 的研究流水线、因子矩阵、资讯与审计链均未返回可用条目`
-            }
+            why={strategyError || factorsError || "当前无可用证据条目"}
           />
         ) : (
           <Space direction="vertical" size={10} style={{ width: "100%" }}>
@@ -902,9 +866,6 @@ export default function BrainPage() {
                   <Text type="secondary" style={{ ...MONO, fontSize: 11, display: "block" }}>
                     {item.meta}
                   </Text>
-                  <Text type="secondary" style={{ fontSize: 11, display: "block" }}>
-                    口径：{item.scope}
-                  </Text>
                 </div>
               </Space>
             ))}
@@ -912,23 +873,20 @@ export default function BrainPage() {
         )}
       </ProCard>
 
-      {/* sec-6 运行元信息（进程级全局口径） */}
+      {/* sec-6 运行元信息 */}
       <ProCard
         title="运行元信息"
         bordered
         loading={brain.loading}
         extra={<ScopeTag market={market} label={label} global />}
       >
-        <Text type="secondary" style={{ fontSize: 11, display: "block", marginBottom: 8 }}>
-          口径：serverInfo / 模型路由 / 落盘回合 / token / 检查点均为进程级全局口径（不按市场拆分）；决策记录落盘路径按当前市场 {label} {market} 取数。
-        </Text>
         {brain.error ? <BlockError name="运行元信息（/api/v3/brain）" error={brain.error} /> : null}
         {brainError ? (
           <Alert
             type="warning"
             showIcon
             style={{ marginBottom: 10 }}
-            message={noSourceText(`当前市场 ${label} ${market} 的运行元信息（/api/v3/brain?market=${market}）`, brainError)}
+            message={noSourceText(`运行元信息`, brainError)}
           />
         ) : null}
         <Descriptions
@@ -943,37 +901,36 @@ export default function BrainPage() {
             },
             {
               key: "route",
-              label: "模型路由 route",
+              label: "模型路由",
               children: <Text type="secondary">{br && br.sdk && br.sdk.route ? String(br.sdk.route) : "无数据源"}</Text>,
             },
             {
               key: "turns",
-              label: "落盘回合数（turns）",
+              label: "落盘回合数",
               children: (
                 <Text type="secondary" style={MONO}>
                   {`${sdkTurns.length} 条`}
-                  {sdkTurns.length === 0 ? "（通道未挂载，无会话回合）" : ""}
                 </Text>
               ),
             },
             {
               key: "lastTurn",
-              label: "最近回合 lastTurn",
+              label: "最近回合",
               children: <Text type="secondary">{br && br.sdk && br.sdk.lastTurn ? fmt.stamp(br.sdk.lastTurn) : "无数据源"}</Text>,
             },
             {
               key: "token",
               label: "已用 token",
-              children: <Text type="secondary">无数据源（会话通道未挂载）</Text>,
+              children: <Text type="secondary">无数据源</Text>,
             },
             {
               key: "checkpoint",
-              label: "检查点 / Compaction",
-              children: <Text type="secondary">无数据源（会话通道未挂载）</Text>,
+              label: "检查点",
+              children: <Text type="secondary">无数据源</Text>,
             },
             {
               key: "decision",
-              label: "决策记录落盘",
+              label: "决策记录",
               span: 2,
               children: (
                 <Text type="secondary" style={MONO}>
@@ -983,17 +940,6 @@ export default function BrainPage() {
             },
           ]}
         />
-        <Alert
-          style={{ marginTop: 10 }}
-          type="warning"
-          showIcon
-          message={noSourceText("SDK / Headless 会话元信息（session id · Agent Loop 轮次 · Compaction · token · 检查点）", `SDK：${sdkReason}；Headless：${headlessReason}`)}
-          description={
-            <Text type="secondary" style={{ fontSize: 11 }}>
-              本页只提供研究流水线的真实落盘记录（见推理流与决策结论），不用设计稿里的占位 session / 轮次 / token 顶替。
-            </Text>
-          }
-        />
       </ProCard>
 
       {/* sec-7 去向 */}
@@ -1002,23 +948,17 @@ export default function BrainPage() {
         bordered
         extra={
           <Space size={8} wrap>
-            <Typography.Link onClick={exportSnapshot}>导出决策快照</Typography.Link>
-            <Typography.Link onClick={writeLog}>写入决策日志</Typography.Link>
+            <Typography.Link onClick={exportSnapshot}>导出快照</Typography.Link>
+            <Typography.Link onClick={writeLog}>决策日志</Typography.Link>
             <Typography.Link onClick={copyTrace}>复制 trace</Typography.Link>
           </Space>
         }
       >
-        <Space direction="vertical" size={4}>
-          <ScopeTag market={market} label={label} />
-          <Text style={{ fontSize: 12 }}>
-            {run
-              ? `依据本结论生成的调仓建议 · ${proposals.length} 条提案（当前市场 ${label} ${market} · as_of ${fmt.stamp(run.asOf)}）→ 工作台受约束入口人工审批后才可能执行`
-              : `本结论去向 · 无数据源（当前市场 ${label} ${market} 的研究流水线尚无落盘记录）`}
-          </Text>
-          <Text type="secondary" style={{ fontSize: 11 }}>
-            平台不在此页下单：执行动作只能经工作台既有受约束入口（人工审批）完成
-          </Text>
-        </Space>
+        <Text style={{ fontSize: 12 }}>
+          {run
+            ? `${proposals.length} 条调仓提案（${label} ${market} · ${fmt.stamp(run.asOf)}），经工作台人工审批后执行`
+            : "当前无流水线提案记录"}
+        </Text>
       </ProCard>
     </Space>
   );

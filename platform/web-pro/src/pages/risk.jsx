@@ -581,7 +581,7 @@ function PreTradeCard({ riskEnv, orders, nav, analytics, positions, industryEnv 
   const maxOrder = orders.reduce((acc, order) => (fin(order.value) && (!acc || Number(order.value) > Number(acc.value)) ? order : acc), null);
   const singleRatio = maxOrder && fin(nav) && Number(nav) ? (Number(maxOrder.value) / Number(nav)) * 100 : null;
   const weights = analytics && analytics.tickers ? Object.entries(analytics.tickers).map(([ticker, weight]) => [ticker, Number(weight) * 100]) : [];
-  const heaviest = weights.slice().sort((a, b) => b[1] - a[1])[0] || null;
+  const heaviest = weights.toSorted((a, b) => b[1] - a[1])[0] || null;
   const cap = fin(config.max_position_pct) ? Number(config.max_position_pct) * 100 : null;
   const over = orders.filter((order) => order.stage === "blocked" || (order.risk && order.risk.action === "blocked")).length;
   const manual = orders.filter((order) => order.stage === "manual").length;
@@ -985,7 +985,7 @@ function RulesCard({ riskEnv, orders, nav, env, industryEnv }) {
   }
   const source = riskEnv.data.source || "未返回来源";
   const weights = analytics && analytics.tickers ? Object.entries(analytics.tickers).map(([ticker, weight]) => [ticker, Number(weight) * 100]) : [];
-  const heaviest = weights.slice().sort((a, b) => b[1] - a[1])[0] || null;
+  const heaviest = weights.toSorted((a, b) => b[1] - a[1])[0] || null;
   const maxOrder = orders.reduce((acc, order) => (fin(order.value) && (!acc || Number(order.value) > Number(acc.value)) ? order : acc), null);
   const singleRatio = maxOrder && fin(nav) && Number(nav) ? (Number(maxOrder.value) / Number(nav)) * 100 : null;
   /* 单笔下单上限的真实来源：后端**没有**暴露 `single_pct` 字段（实测 `/api/v3/oms/orders`
@@ -1117,8 +1117,7 @@ function BlocksCard({ orders, gateView }) {
   const { market } = useMarket();
   const rows = orders
     .filter((order) => (order.risk && order.risk.action !== "auto") || isBlockedStage(order.stage) || ["manual", "rejected"].includes(String(order.stage)))
-    .slice()
-    .sort((a, b) => Number(b.value || 0) - Number(a.value || 0));
+    .toSorted((a, b) => Number(b.value || 0) - Number(a.value || 0));
   const columns = [
     { title: "时间", dataIndex: "at", width: 150, render: (value) => <Text style={{ fontSize: 12 }}>{fmt.stamp(value)}</Text> },
     { title: "标的", dataIndex: "ticker", width: 110, render: (value) => <Text code style={{ fontSize: 12 }}>{String(value || "—")}</Text> },
@@ -1188,12 +1187,12 @@ function NoSourceCard() {
     { what: "逐日 VaR 序列", why: "risk/analytics 只返回区间 VaR/CVaR 点值，未返回逐日序列（故指标卡不绘制迷你走势线）" },
   ];
   return (
-    <ProCard title="无数据源项（逐项写明原因，不填占位数字）" bordered>
+    <ProCard title="未接入数据源" bordered>
       <Space direction="vertical" size={4} style={{ width: "100%" }}>
         {items.map((item) => (
           <Text key={item.what} style={{ fontSize: 12 }}>
             <Text strong>{item.what}</Text>
-            <Text type="secondary">：{noSourceText(item.what, item.why)}</Text>
+            <Text type="secondary">：无数据源 · {item.why}</Text>
           </Text>
         ))}
       </Space>
@@ -1240,21 +1239,6 @@ export default function 风险监控Page() {
 
   return (
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
-      <Alert
-        type="info"
-        showIcon
-        message={`风险监控 · ${String(mode).toUpperCase()} 环境 · 当前市场：${marketLabel(market)} · 数据全部来自本服务 /api/v3/* 实时接口`}
-        description={
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            组合口径「{OK(analytics.value) ? analytics.value.portfolioSource || "—" : "—"}」· universe_source {universeSource || "接口未返回"} ·
-            基准 {OK(analytics.value) ? analytics.value.benchmarkTicker || "—" : "—"} ·
-            台账权益 {nav === null ? "—" : fmt.money(nav)}（本地模拟台账，不代表券商资产）。
-            本页受市场影响的请求都显式带 <Text code>market={market}</Text>（组合风险量 / 行业暴露 / 持仓来源 / 台账订单），
-            绝不把「全部市场」当作一档；该市场无池子/无持仓时服务端返回 <Text code>market/no-universe</Text> 或{" "}
-            <Text code>industry/no-universe</Text>，本页照原文展示。本页没有任何写动作：阈值修改只经工作台受约束入口并留审计痕迹。
-          </Text>
-        }
-      />
       {gateView.available && gateView.failOpen ? (
         <Alert
           type="warning"
@@ -1262,9 +1246,7 @@ export default function 风险监控Page() {
           message="行业集中度红线当前未参与下单前阻断（fail-open）"
           description={
             <Text type="secondary" style={{ fontSize: 12 }}>
-              原因：{gateView.reason}。这是真实风险窗口：没有新鲜行业读数时订单不会被行业红线拦下，
-              但订单 <Text code>reasons</Text> 会写明「行业暴露数据不可用，未参与阻断」；读数恢复后
-              行业 &gt; {gateView.limitPct === null ? "上限" : fmt.pct(gateView.limitPct, 0)} 将判 <Text code>stage=blocked_industry</Text>。
+              {gateView.reason}；读数恢复后行业 &gt; {gateView.limitPct === null ? "上限" : fmt.pct(gateView.limitPct, 0)} 将触发 <Text code>stage=blocked_industry</Text>。
             </Text>
           }
         />
@@ -1273,8 +1255,8 @@ export default function 风险监控Page() {
         <Alert
           type="info"
           showIcon
-          message="行业闸门读数不可用（未取得 industryGate）"
-          description={<Text type="secondary" style={{ fontSize: 12 }}>{gateView.reason}；本页因此不展示闸门聚合计数，行业暴露明细仍取 /api/v3/risk/industry。</Text>}
+          message="行业闸门读数不可用"
+          description={<Text type="secondary" style={{ fontSize: 12 }}>{gateView.reason}</Text>}
         />
       ) : null}
       <Block title="指标卡">
@@ -1323,11 +1305,6 @@ export default function 风险监控Page() {
       <Block title="无数据源项">
         <NoSourceCard />
       </Block>
-      <Text type="secondary" style={{ fontSize: 12 }}>
-        数据来源：/api/v3/risk/analytics（VaR/CVaR/Beta/Alpha/IR + Kupiec + 净值曲线）· /api/v3/risk（事前阈值配置）· /api/v3/risk/industry（行业暴露与板块映射）· /api/v3/oms/orders（台账订单与风控分级）·
-        /api/v3/execution（持仓口径）· /api/v3/audit（事中事件流）· /api/v3/events?ticker={eventsTicker}（公开披露事件）。页面不含占位数字。
-        {" "}<Link href="/v3/risk.html">对照设计稿原样版</Link>
-      </Text>
     </Space>
   );
 }

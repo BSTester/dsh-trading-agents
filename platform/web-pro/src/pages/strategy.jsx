@@ -232,10 +232,7 @@ function PipelineCard({ env, refresh, ticker, market }) {
               },
             ]}
           />
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            口径：/api/v3/strategy 只落盘最后一轮研究记录（本轮 market={runMarket || market}）；本轮回测标的 {ticker || "—"}。该接口**不下单**，PET 产物只是调仓建议提案。
-          </Text>
-          <MarketNote source={`GET /api/v3/strategy?market=${market}`} asOf={run.asOf} extra={runMarket ? `记录内 market=${runMarket}` : "记录未返回 market 字段"} />
+          <MarketNote source={`GET /api/v3/strategy?market=${market}`} asOf={run.asOf} />
         </Space>
       )}
       {note ? <Alert style={{ marginTop: 10 }} type={note.tone === "ok" ? "success" : note.tone === "err" ? "error" : "info"} showIcon message={note.text} /> : null}
@@ -421,9 +418,7 @@ function FactorLibraryCard({ baseEnv, onLoadMore, loadingMore, loadedFactors }) 
           <Text type="secondary" style={{ fontSize: 12 }}>
             注：IC 为横截面 RankIC（forward {baseIc ? fmt.num(baseIc.forwardDays, 0) : "—"} 日，来源 {(baseIc && baseIc.source) || "workbench/ic"}）；
             默认基线因子为 mom_20（{(baseIc && baseIc.tickers ? baseIc.tickers.length : 0)} 只标的、{baseIc ? fmt.num(baseIc.observations, 0) : "—"} 期样本）。
-            「覆盖」列 = 该因子在本市场宇宙里**真有读数**的标的数（服务端 /api/v3/factors/matrix 的 factors 覆盖率，与 /api/v3/factors/registry 同一份计算）；
-            缺数据的标的不进矩阵（或该格为 null），绝不填均值/0。
-            分层年化多空、换手率、相关性本服务未返回，标注「无数据源」而不填占位数字。
+            「覆盖」列为该因子在当前市场中有有效读数的标的数。
           </Text>
           {asArray(baseEnv && baseEnv.factorsMissing).length ? (
             <Text type="secondary" style={{ fontSize: 12 }}>
@@ -486,8 +481,7 @@ function HeatmapCard({ env, onRescan, scanning, ticker }) {
                 <Heatmap grid={valid} rowKey="rebalanceDays" colKey="window" valueKey="sharpe" />
               </div>
               <Text type="secondary" style={{ fontSize: 12 }}>
-                共 {grid.length} 组参数（{valid.length} 组有效）· 每格为真实 PIT 日 K 回测夏普；色越暖＝夏普越高，最优格在标题处标注。
-                无效格（回测失败）显示为虚线「—」，不填占位数字。
+                共 {grid.length} 组参数（{valid.length} 组有效）· 色越暖代表夏普越高，无效格显示「—」。
               </Text>
               <MarketNote
                 source={`GET /api/v3/ml/sweep?ticker=${ticker || marketTicker(market)}&windows=10,20,30,60&rebalance=5,10,20&market=${market}`}
@@ -531,7 +525,7 @@ function BacktestCard({ result, busy, onRun, candidate, ticker }) {
     >
       {!result ? (
         <Space direction="vertical" size={6} style={{ width: "100%" }}>
-          <NoSource what="回测曲线" why="尚未提交回测：本页不会自动发起回测；请在「策略候选」选择参数后点「提交回测」" />
+          <NoSource what="回测曲线" why="在「策略候选」选择参数后点击「提交回测」" />
           <MarketNote source={`POST /api/v3/ml/backtest?market=${market}（人工点击才发起）`} extra={`默认标的 ${ticker || marketTicker(market)}`} />
         </Space>
       ) : !OK(env) ? (
@@ -602,7 +596,7 @@ function CandidatesCard({ sweepEnv, strategyEnv, selectedKey, onRun }) {
   const { market } = useMarket();
   const sweep = OK(sweepEnv) ? sweepEnv : null;
   const run = OK(strategyEnv) ? strategyEnv.run : null;
-  const grid = asArray(sweep && sweep.grid).filter((cell) => fin(cell.sharpe)).slice().sort((a, b) => Number(b.sharpe) - Number(a.sharpe));
+  const grid = asArray(sweep && sweep.grid).filter((cell) => fin(cell.sharpe)).toSorted((a, b) => Number(b.sharpe) - Number(a.sharpe));
   const best = (sweep && sweep.best) || grid[0] || null;
   const rows = grid.slice(0, 3).map((cell, index) => ({
     key: `sweep-${cell.window}-${cell.rebalanceDays}`,
@@ -686,12 +680,12 @@ function NoSourceCard() {
     { what: "置信度（IC 显著性/t 值/置信区间）", why: "factors/matrix 只给 meanIc/ir/observations/latestIc，未返回显著性检验量" },
   ];
   return (
-    <ProCard title="无数据源项（逐项写明原因，不填占位数字）" bordered>
+    <ProCard title="未接入数据源" bordered>
       <Space direction="vertical" size={4} style={{ width: "100%" }}>
         {items.map((item) => (
           <Text key={item.what} style={{ fontSize: 12 }}>
             <Text strong>{item.what}</Text>
-            <Text type="secondary">：{noSourceText(item.what, item.why)}</Text>
+            <Text type="secondary">：无数据源 · {item.why}</Text>
           </Text>
         ))}
       </Space>
@@ -842,20 +836,6 @@ export default function 策略与因子Page() {
 
   return (
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
-      <Alert
-        type="info"
-        showIcon
-        message={`策略与因子 · 当前市场：${marketLabel(market)} · 数据全部来自本服务 /api/v3/* 实时接口`}
-        description={
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            本页所有受市场影响的请求都显式带 <Text code>market={market}</Text>（研究流水线 / 因子矩阵 / 参数扫描 / 回测），
-            研究流水线标的池随市场，绝不把「全部市场」当作一档。写动作只有两个且都只由人工点击发起：
-            <Text code>POST /api/v3/strategy/run</Text>（跑研究流水线，只出调仓建议提案，<Text strong>不下单</Text>）与{" "}
-            <Text code>POST /api/v3/ml/backtest</Text>（PIT 回测取净值序列）。加载与刷新阶段绝不自动写。
-            该市场无自选池/无持仓时服务端返回 <Text code>market/no-universe</Text>，本页原样展示原因，不假装跑过。
-          </Text>
-        }
-      />
       <Block title="研究流水线">
         <PipelineCard env={strategy.value} refresh={strategy.refresh} ticker={ticker} market={market} />
       </Block>
@@ -883,11 +863,6 @@ export default function 策略与因子Page() {
       <Block title="无数据源项">
         <NoSourceCard />
       </Block>
-      <Text type="secondary" style={{ fontSize: 12 }}>
-        数据来源：/api/v3/strategy（研究流水线 PDAT→PET）· /api/v3/factors/matrix（因子矩阵 + 逐因子 IC）· /api/v3/ml/sweep（参数网格真实回测）·
-        /api/v3/ml/backtest（PIT 净值回测）· /api/v3/risk（风控阈值口径）。页面不含占位数字。
-        {" "}<Link href="/v3/strategy.html">对照设计稿原样版</Link>
-      </Text>
     </Space>
   );
 }
